@@ -8,13 +8,16 @@ import {
   RefreshCw,
   Server,
   ShieldCheck,
+  UserPlus,
 } from 'lucide-react';
-import { discoverHomeserver, MatrixApiError } from '../../api/matrix';
+import { DEFAULT_HOMESERVER, discoverHomeserver, MatrixApiError } from '../../api/matrix';
 import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
 import type { DiscoveredServerInfo } from '../../types';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { LocaleToggle } from '../common/LocaleToggle';
+import { BrandIcon } from '../common/BrandIcon';
+import { RegisterModal } from '../modals/RegisterModal';
 
 type AuthMode = 'password' | 'token';
 
@@ -22,7 +25,8 @@ export const LoginView: React.FC = () => {
   const { signInWithPassword, signInWithToken } = useChat();
   const { t } = useI18n();
 
-  const [serverInput, setServerInput] = useState('');
+  const [serverInput, setServerInput] = useState(DEFAULT_HOMESERVER);
+  const [registerOpen, setRegisterOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('password');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -98,9 +102,12 @@ export const LoginView: React.FC = () => {
     <div className="min-h-dvh h-dvh overflow-y-auto bg-[#F6F7F9] text-slate-900 dark:bg-[#0B0F14] dark:text-slate-100 flex flex-col">
       {/* Top Header */}
       <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-        <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap shrink-0">
-          {t.common.appName}
-        </span>
+        <div className="flex items-center gap-2.5 shrink-0">
+          <BrandIcon size="sm" />
+          <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+            {t.common.appName}
+          </span>
+        </div>
         <div className="flex items-center gap-3 shrink-0">
           <LocaleToggle />
           <ThemeToggle compact />
@@ -359,9 +366,34 @@ export const LoginView: React.FC = () => {
                 <span>{submitting ? t.auth.signingIn : t.auth.signIn}</span>
               </button>
             </form>
+
+            {/* Registration Trigger Footer */}
+            <div className="mt-5 pt-5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
+              <span className="text-xs text-slate-500 dark:text-slate-400">
+                {t.auth.noAccountPrompt}
+              </span>
+              <button
+                type="button"
+                onClick={() => setRegisterOpen(true)}
+                className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              >
+                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{t.auth.openRegisterButton}</span>
+              </button>
+            </div>
           </div>
         </section>
       </main>
+
+      <RegisterModal
+        open={registerOpen}
+        initialHomeserver={serverInput}
+        onClose={() => setRegisterOpen(false)}
+        onHomeserverSync={(nextServer) => {
+          setServerInput(nextServer);
+          setDiscovered(null);
+        }}
+      />
     </div>
   );
 };

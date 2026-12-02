@@ -5,6 +5,8 @@ import type {
   MatrixMessagesResponse,
   MatrixSession,
   MatrixSyncResponse,
+  RegistrationProbeResult,
+  UiaaResponse,
   WhoAmIResponse,
 } from '../../types';
 
@@ -91,6 +93,213 @@ export async function loginWithPassword(
       initial_device_display_name: 'Continuwuity Web',
     },
   });
+}
+
+async function rawRegisterRequest(
+  baseUrl: string,
+  payload: Record<string, unknown>,
+): Promise<{ status: number; data: Record<string, unknown> }> {
+  const response = await fetch(
+    `${baseUrl.replace(/\/+$/, '')}/_matrix/client/v3/register?kind=user`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(payload),
+    },
+  );
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await response.json()) as Record<string, unknown>;
+  } catch {
+    // Non-JSON response
+  }
+
+  return { status: response.status, data };
+}
+
+export async function probeRegistrationFlows(baseUrl: string): Promise<RegistrationProbeResult> {
+  const { status, data } = await rawRegisterRequest(baseUrl, {});
+
+  if (status === 401) {
+    const uiaa = data as unknown as UiaaResponse;
+    const stages = (uiaa.flows || []).map((f) => f.stages || []);
+    const supportsDummy = stages.some(
+      (flow) => flow.length === 0 || (flow.length === 1 && flow[0] === 'm.login.dummy'),
+    );
+    const supportsToken = stages.some((flow) =>
+      flow.includes('m.login.registration_token'),
+    );
+    const requiresToken = supportsToken && !supportsDummy;
+
+    return {
+      enabled: stages.length > 0,
+      requiresToken,
+      supportsToken,
+      supportsDummy,
+      stages,
+    };
+  }
+
+  if (status === 403) {
+    return {
+      enabled: false,
+      requiresToken: false,
+      supportsToken: false,
+      supportsDummy: false,
+      stages: [],
+      reason: typeof data.error === 'string' ? data.error : undefined,
+    };
+  }
+
+  if (status >= 200 && status < 300) {
+    return {
+      enabled: true,
+      requiresToken: false,
+      supportsToken: false,
+      supportsDummy: true,
+      stages: [['m.login.dummy']],
+    };
+  }
+
+  throw new MatrixApiError(
+    typeof data.error === 'string' ? data.error : `Registration probe failed (HTTP ${status})`,
+    status,
+    typeof data.errcode === 'string' ? data.errcode : undefined,
+  );
+}
+
+export async function registerUser(
+  baseUrl: string,
+  params: {
+    username: string;
+    password: string;
+    registrationToken?: string;
+  },
+): Promise<LoginResponse> {
+  const baseBody: Record<string, unknown> = {
+    username: params.username.trim(),
+    password: params.password,
+    initial_device_display_name: 'Continuwuity Web',
+    inhibit_login: false,
+  };
+
+  const first = await rawRegisterRequest(baseUrl, baseBody);
+  if (first.status >= 200 && first.status < 300) {
+    return first.data as unknown as LoginResponse;
+  }
+
+  if (first.status !== 401) {
+    throw new MatrixApiError(
+      typeof first.data.error === 'string'
+        ? first.data.error
+        : `Registration failed (HTTP ${first.status})`,
+      first.status,
+      typeof first.data.errcode === 'string' ? first.data.errcode : undefined,
+    );
+  }
+
+  const uiaa = first.data as unknown as UiaaResponse;
+  const flows = uiaa.flows || [];
+  const session = uiaa.session;
+
+  const hasTokenFlow = flows.some((f) =>
+    f.stages.every(
+      (s) => s === 'm.login.registration_token' || s === 'm.login.dummy',
+    ) && f.stages.includes('m.login.registration_token'),
+  );
+  const hasDummyOnlyFlow = flows.some(
+    (f) => f.stages.length === 0 || (f.stages.length === 1 && f.stages[0] === 'm.login.dummy'),
+  );
+
+  // Prefer registration_token flow when user provided a token or when server requires one
+  if (params.registrationToken && hasTokenFlow) {
+    const tokenRes = await rawRegisterRequest(baseUrl, {
+      ...baseBody,
+      auth: {
+        type: 'm.login.registration_token',
+        token: params.registrationToken,
+        session,
+      },
+    });
+
+    if (tokenRes.status >= 200 && tokenRes.status < 300) {
+      return tokenRes.data as unknown as LoginResponse;
+    }
+
+    if (tokenRes.status === 401) {
+      const nextUiaa = tokenRes.data as unknown as UiaaResponse;
+      if (nextUiaa.errcode || nextUiaa.error) {
+        throw new MatrixApiError(
+          nextUiaa.error || 'Invalid registration token',
+          401,
+          nextUiaa.errcode,
+        );
+      }
+      // Some servers chain m.login.dummy after m.login.registration_token
+      const dummyAfterToken = await rawRegisterRequest(baseUrl, {
+        ...baseBody,
+        auth: {
+          type: 'm.login.dummy',
+          session: nextUiaa.session || session,
+        },
+      });
+      if (dummyAfterToken.status >= 200 && dummyAfterToken.status < 300) {
+        return dummyAfterToken.data as unknown as LoginResponse;
+      }
+      throw new MatrixApiError(
+        typeof dummyAfterToken.data.error === 'string'
+          ? dummyAfterToken.data.error
+          : `Registration failed (HTTP ${dummyAfterToken.status})`,
+        dummyAfterToken.status,
+        typeof dummyAfterToken.data.errcode === 'string'
+          ? dummyAfterToken.data.errcode
+          : undefined,
+      );
+    }
+
+    throw new MatrixApiError(
+      typeof tokenRes.data.error === 'string'
+        ? tokenRes.data.error
+        : `Registration failed (HTTP ${tokenRes.status})`,
+      tokenRes.status,
+      typeof tokenRes.data.errcode === 'string' ? tokenRes.data.errcode : undefined,
+    );
+  }
+
+  if (hasDummyOnlyFlow) {
+    const dummyRes = await rawRegisterRequest(baseUrl, {
+      ...baseBody,
+      auth: {
+        type: 'm.login.dummy',
+        session,
+      },
+    });
+    if (dummyRes.status >= 200 && dummyRes.status < 300) {
+      return dummyRes.data as unknown as LoginResponse;
+    }
+    throw new MatrixApiError(
+      typeof dummyRes.data.error === 'string'
+        ? dummyRes.data.error
+        : `Registration failed (HTTP ${dummyRes.status})`,
+      dummyRes.status,
+      typeof dummyRes.data.errcode === 'string' ? dummyRes.data.errcode : undefined,
+    );
+  }
+
+  if (hasTokenFlow && !params.registrationToken) {
+    throw new MatrixApiError(
+      'Registration token required',
+      401,
+      'REGISTRATION_TOKEN_REQUIRED',
+    );
+  }
+
+  const stageSummary = flows.map((f) => f.stages.join(' + ')).join(' / ') || 'unknown';
+  throw new MatrixApiError(stageSummary, 401, 'UNSUPPORTED_UIAA_FLOW');
 }
 
 export async function fetchWhoAmI(baseUrl: string, accessToken: string): Promise<WhoAmIResponse> {
@@ -272,3 +481,91 @@ export async function createRoom(
     },
   });
 }
+
+export async function updateUserDisplayName(
+  session: MatrixSession,
+  displayName: string,
+): Promise<void> {
+  await matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/profile/${encodeURIComponent(session.userId)}/displayname`,
+    {
+      method: 'PUT',
+      accessToken: session.accessToken,
+      body: { displayname: displayName.trim() },
+    },
+  );
+}
+
+export async function updateUserAvatarUrl(
+  session: MatrixSession,
+  avatarMxcUrl: string | null,
+): Promise<void> {
+  await matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/profile/${encodeURIComponent(session.userId)}/avatar_url`,
+    {
+      method: 'PUT',
+      accessToken: session.accessToken,
+      body: avatarMxcUrl ? { avatar_url: avatarMxcUrl } : {},
+    },
+  );
+}
+
+export async function setRoomStateEvent(
+  session: MatrixSession,
+  roomId: string,
+  eventType: string,
+  content: Record<string, unknown>,
+  stateKey = '',
+): Promise<{ event_id: string }> {
+  const path = `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state/${encodeURIComponent(eventType)}/${encodeURIComponent(stateKey)}`;
+  return matrixRequest<{ event_id: string }>(session.homeserverUrl, path, {
+    method: 'PUT',
+    accessToken: session.accessToken,
+    body: content,
+  });
+}
+
+export async function inviteUserToRoomApi(
+  session: MatrixSession,
+  roomId: string,
+  userId: string,
+  reason?: string,
+): Promise<void> {
+  await matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/invite`,
+    {
+      method: 'POST',
+      accessToken: session.accessToken,
+      body: {
+        user_id: userId.trim(),
+        reason: reason?.trim() || undefined,
+      },
+    },
+  );
+}
+
+export async function searchUserDirectoryApi(
+  session: MatrixSession,
+  searchTerm: string,
+  limit = 10,
+): Promise<{
+  results: Array<{ user_id: string; display_name?: string; avatar_url?: string }>;
+  limited?: boolean;
+}> {
+  return matrixRequest(
+    session.homeserverUrl,
+    '/_matrix/client/v3/user_directory/search',
+    {
+      method: 'POST',
+      accessToken: session.accessToken,
+      body: {
+        search_term: searchTerm.trim(),
+        limit,
+      },
+    },
+  );
+}
+

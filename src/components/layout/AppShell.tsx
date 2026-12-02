@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertTriangle, MessageSquareDashed, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, MessageSquareDashed, X } from 'lucide-react';
 import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
 import { useMediaUpload } from '../../hooks/useMediaUpload';
@@ -13,6 +13,8 @@ import { DropOverlay } from '../chat/DropOverlay';
 import { MediaLightbox } from '../modals/MediaLightbox';
 import { RoomInspector } from '../modals/RoomInspector';
 import { JoinCreateRoomModal } from '../modals/JoinCreateRoomModal';
+import { ProfileSettingsModal } from '../modals/ProfileSettingsModal';
+import { InviteUserModal } from '../modals/InviteUserModal';
 
 export const AppShell: React.FC = () => {
   const {
@@ -32,6 +34,8 @@ export const AppShell: React.FC = () => {
 
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
+  const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
   const activeRoom = activeRoomId ? rooms[activeRoomId] : undefined;
 
@@ -57,7 +61,10 @@ export const AppShell: React.FC = () => {
           activeRoom ? 'hidden lg:flex' : 'flex'
         } w-full lg:w-[300px] xl:w-[320px] shrink-0 h-full`}
       >
-        <Sidebar onOpenRoomModal={() => setRoomModalOpen(true)} />
+        <Sidebar
+          onOpenRoomModal={() => setRoomModalOpen(true)}
+          onOpenProfileModal={() => setProfileModalOpen(true)}
+        />
       </div>
 
       {/* Main Conversation Pane */}
@@ -75,6 +82,7 @@ export const AppShell: React.FC = () => {
               room={activeRoom}
               isInspectorOpen={inspectorOpen}
               onToggleInspector={() => setInspectorOpen((v) => !v)}
+              onOpenInvite={() => setInviteModalOpen(true)}
               onBackMobile={() => {
                 setInspectorOpen(false);
                 selectRoom(null);
@@ -124,7 +132,11 @@ export const AppShell: React.FC = () => {
       {activeRoom && inspectorOpen && (
         <div className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto flex justify-end bg-slate-950/40 lg:bg-transparent">
           <div className="w-full max-w-sm lg:w-80 h-full">
-            <RoomInspector room={activeRoom} onClose={() => setInspectorOpen(false)} />
+            <RoomInspector
+              room={activeRoom}
+              onClose={() => setInspectorOpen(false)}
+              onOpenInvite={() => setInviteModalOpen(true)}
+            />
           </div>
         </div>
       )}
@@ -139,10 +151,16 @@ export const AppShell: React.FC = () => {
               className={`pointer-events-auto rounded-xl border px-3.5 py-2.5 shadow-sm text-xs flex items-start gap-2.5 ${
                 toast.tone === 'error'
                   ? 'bg-rose-50 dark:bg-rose-950/90 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200'
-                  : 'bg-white dark:bg-[#19222E] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
+                  : toast.tone === 'success'
+                    ? 'bg-teal-50 dark:bg-teal-950/90 border-teal-200 dark:border-teal-800 text-teal-900 dark:text-teal-100'
+                    : 'bg-white dark:bg-[#19222E] border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100'
               }`}
             >
-              <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              {toast.tone === 'success' ? (
+                <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5 text-teal-600 dark:text-teal-400" />
+              ) : (
+                <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+              )}
               <span className="flex-1 leading-relaxed">{toast.message}</span>
               <button
                 type="button"
@@ -160,6 +178,17 @@ export const AppShell: React.FC = () => {
       {/* Modals */}
       <MediaLightbox />
       <JoinCreateRoomModal open={roomModalOpen} onClose={() => setRoomModalOpen(false)} />
+      <ProfileSettingsModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+      />
+      {activeRoom && (
+        <InviteUserModal
+          open={inviteModalOpen}
+          room={activeRoom}
+          onClose={() => setInviteModalOpen(false)}
+        />
+      )}
     </div>
   );
 };

@@ -71,12 +71,21 @@ export interface RoomEncryptionState {
   deviceKeyStatus: 'unverified-web-session' | 'not-encrypted';
 }
 
+export type RoomJoinRule = 'public' | 'invite' | 'knock' | 'restricted' | 'private';
+
+export interface DirectoryUser {
+  userId: string;
+  displayName?: string;
+  avatarMxcUrl?: string;
+}
+
 export interface ChatRoom {
   roomId: string;
   name: string;
   canonicalAlias?: string;
   topic?: string;
   avatarMxcUrl?: string;
+  joinRule?: RoomJoinRule;
   isDirect: boolean;
   membership: 'join' | 'invite';
   inviterId?: string;

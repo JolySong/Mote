@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronLeft, Info, Lock, LockOpen } from 'lucide-react';
+import { ChevronLeft, Info, Lock, LockOpen, UserPlus } from 'lucide-react';
 import type { ChatRoom } from '../../types';
 import { interpolate, useI18n } from '../../i18n';
 import { Avatar } from '../common/Avatar';
@@ -8,6 +8,7 @@ interface ChatHeaderProps {
   room: ChatRoom;
   isInspectorOpen: boolean;
   onToggleInspector: () => void;
+  onOpenInvite: () => void;
   onBackMobile: () => void;
 }
 
@@ -15,6 +16,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   room,
   isInspectorOpen,
   onToggleInspector,
+  onOpenInvite,
   onBackMobile,
 }) => {
   const { t } = useI18n();
@@ -70,19 +72,31 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
         </div>
       </div>
 
-      <button
-        type="button"
-        onClick={onToggleInspector}
-        aria-pressed={isInspectorOpen}
-        className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
-          isInspectorOpen
-            ? 'border-teal-600/40 bg-teal-50 text-teal-800 dark:border-teal-400/30 dark:bg-teal-950/40 dark:text-teal-200'
-            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
-        }`}
-      >
-        <Info className="h-3.5 w-3.5" aria-hidden="true" />
-        <span className="hidden sm:inline">{t.chat.roomDetails}</span>
-      </button>
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenInvite}
+          title={t.invite.buttonLabel}
+          className="h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+        >
+          <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{t.invite.buttonLabel}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleInspector}
+          aria-pressed={isInspectorOpen}
+          className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+            isInspectorOpen
+              ? 'border-teal-600/40 bg-teal-50 text-teal-800 dark:border-teal-400/30 dark:bg-teal-950/40 dark:text-teal-200'
+              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Info className="h-3.5 w-3.5" aria-hidden="true" />
+          <span className="hidden sm:inline">{t.chat.roomDetails}</span>
+        </button>
+      </div>
     </header>
   );
 };

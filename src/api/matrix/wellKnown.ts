@@ -5,6 +5,8 @@ import type {
   WellKnownClientResponse,
 } from '../../types';
 
+export const DEFAULT_HOMESERVER = 'matrix1.ccwu.cc';
+
 export function normalizeServerUrl(rawInput: string): string {
   const trimmed = rawInput.trim();
   if (!trimmed) {

@@ -32,6 +32,28 @@ export interface LoginResponse {
   well_known?: WellKnownClientResponse;
 }
 
+export interface UiaaFlow {
+  stages: string[];
+}
+
+export interface UiaaResponse {
+  session?: string;
+  flows?: UiaaFlow[];
+  completed?: string[];
+  params?: Record<string, unknown>;
+  errcode?: string;
+  error?: string;
+}
+
+export interface RegistrationProbeResult {
+  enabled: boolean;
+  requiresToken: boolean;
+  supportsToken: boolean;
+  supportsDummy: boolean;
+  stages: string[][];
+  reason?: string;
+}
+
 export interface WhoAmIResponse {
   user_id: string;
   device_id?: string;

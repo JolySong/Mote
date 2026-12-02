@@ -63,6 +63,36 @@ export interface TranslationDictionary {
     errorEmptyCredentials: string;
     errorEmptyToken: string;
     errorCorsOrNetwork: string;
+    noAccountPrompt: string;
+    openRegisterButton: string;
+  };
+  register: {
+    title: string;
+    subtitle: string;
+    homeserverLabel: string;
+    usernameLabel: string;
+    usernamePlaceholder: string;
+    matrixIdPreview: string;
+    passwordLabel: string;
+    passwordPlaceholder: string;
+    confirmPasswordLabel: string;
+    confirmPasswordPlaceholder: string;
+    tokenLabel: string;
+    tokenOptionalSuffix: string;
+    tokenRequiredSuffix: string;
+    tokenPlaceholder: string;
+    tokenHint: string;
+    probeStatusOpen: string;
+    probeStatusTokenRequired: string;
+    probeStatusDisabled: string;
+    submitButton: string;
+    submitting: string;
+    errorEmptyUsername: string;
+    errorInvalidUsername: string;
+    errorPasswordTooShort: string;
+    errorPasswordMismatch: string;
+    errorTokenRequired: string;
+    errorUnsupportedFlow: string;
   };
   sidebar: {
     searchPlaceholder: string;
@@ -187,6 +217,64 @@ export interface TranslationDictionary {
     createButton: string;
     creating: string;
   };
+  profile: {
+    title: string;
+    subtitle: string;
+    openSettings: string;
+    avatarLabel: string;
+    uploadAvatar: string;
+    removeAvatar: string;
+    avatarHint: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
+    matrixIdLabel: string;
+    homeserverLabel: string;
+    deviceIdLabel: string;
+    saveButton: string;
+    saving: string;
+    uploadingAvatar: string;
+    savedSuccess: string;
+    errorAvatarTooLarge: string;
+    errorAvatarType: string;
+  };
+  roomSettings: {
+    editButton: string;
+    cancelEdit: string;
+    sectionTitle: string;
+    avatarLabel: string;
+    uploadAvatar: string;
+    removeAvatar: string;
+    nameLabel: string;
+    namePlaceholder: string;
+    topicLabel: string;
+    topicPlaceholder: string;
+    joinRuleLabel: string;
+    joinRuleInvite: string;
+    joinRulePublic: string;
+    saveButton: string;
+    saving: string;
+    savedSuccess: string;
+    permissionHint: string;
+  };
+  invite: {
+    buttonLabel: string;
+    title: string;
+    subtitle: string;
+    userIdLabel: string;
+    userIdPlaceholder: string;
+    reasonLabel: string;
+    reasonPlaceholder: string;
+    searchPlaceholder: string;
+    searchLoading: string;
+    searchEmpty: string;
+    alreadyJoined: string;
+    alreadyInvited: string;
+    invitedMembersHeader: string;
+    sendInvite: string;
+    sending: string;
+    invitedSuccess: string;
+    errorInvalidUserId: string;
+  };
   time: {
     today: string;
     yesterday: string;
@@ -258,6 +346,36 @@ export const zhCN: TranslationDictionary = {
     errorEmptyCredentials: '请输入用户名和密码。',
     errorEmptyToken: '请输入有效的 Access Token。',
     errorCorsOrNetwork: '无法连接到该节点，请检查地址是否正确以及服务端是否已开启 CORS。',
+    noAccountPrompt: '还没有该节点的账号？',
+    openRegisterButton: '注册新账号',
+  },
+  register: {
+    title: '注册 Matrix 账号',
+    subtitle: '直接在目标 Continuwuity 节点创建新账号，注册完成后将自动登录并开启实时同步。',
+    homeserverLabel: 'Homeserver 地址或域名',
+    usernameLabel: '用户名',
+    usernamePlaceholder: '小写字母、数字及 . _ -',
+    matrixIdPreview: '将创建的 Matrix ID',
+    passwordLabel: '密码',
+    passwordPlaceholder: '至少 6 位字符',
+    confirmPasswordLabel: '确认密码',
+    confirmPasswordPlaceholder: '再次输入密码',
+    tokenLabel: '注册令牌 / 邀请码',
+    tokenOptionalSuffix: '（可选）',
+    tokenRequiredSuffix: '（服务端要求）',
+    tokenPlaceholder: '如节点开启了邀请码注册，请填写令牌',
+    tokenHint: 'Continuwuity 若配置了注册令牌（registration_token），需在此填写后方可注册。',
+    probeStatusOpen: '该节点支持开放注册',
+    probeStatusTokenRequired: '该节点要求提供注册令牌（Registration Token）',
+    probeStatusDisabled: '该节点可能未开放自助注册',
+    submitButton: '注册并登录',
+    submitting: '正在创建账号…',
+    errorEmptyUsername: '请输入用户名。',
+    errorInvalidUsername: '用户名仅支持小写字母、数字及 . _ = - / 字符。',
+    errorPasswordTooShort: '密码长度至少为 6 位。',
+    errorPasswordMismatch: '两次输入的密码不一致。',
+    errorTokenRequired: '该 Homeserver 要求填写有效的注册令牌才能完成注册。',
+    errorUnsupportedFlow: '该节点需要当前弹窗暂不支持的交互式验证步骤（{stages}）。',
   },
   sidebar: {
     searchPlaceholder: '搜索房间名称、别名或主题…',
@@ -381,6 +499,64 @@ export const zhCN: TranslationDictionary = {
     createPrivateLabel: '设为私有房间（仅受邀成员可加入）',
     createButton: '创建房间',
     creating: '正在创建…',
+  },
+  profile: {
+    title: '个人资料与头像',
+    subtitle: '更新你在当前 Continuwuity 节点上的头像和昵称。',
+    openSettings: '个人资料设置',
+    avatarLabel: '个人头像',
+    uploadAvatar: '选择新头像',
+    removeAvatar: '移除头像',
+    avatarHint: '支持 PNG、JPG、WebP、GIF，大小不超过 10 MB',
+    displayNameLabel: '显示名称（昵称）',
+    displayNamePlaceholder: '输入对外展示的昵称',
+    matrixIdLabel: 'Matrix ID',
+    homeserverLabel: '当前节点',
+    deviceIdLabel: '设备 ID',
+    saveButton: '保存资料',
+    saving: '正在保存…',
+    uploadingAvatar: '上传头像 {progress}%',
+    savedSuccess: '个人资料已更新',
+    errorAvatarTooLarge: '头像图片不能超过 10 MB。',
+    errorAvatarType: '请选择有效的图片文件（PNG / JPG / WebP / GIF）。',
+  },
+  roomSettings: {
+    editButton: '房间设置',
+    cancelEdit: '取消编辑',
+    sectionTitle: '编辑房间设置',
+    avatarLabel: '房间头像',
+    uploadAvatar: '更换头像',
+    removeAvatar: '移除头像',
+    nameLabel: '房间名称',
+    namePlaceholder: '输入房间名称',
+    topicLabel: '房间主题',
+    topicPlaceholder: '输入房间介绍或公告…',
+    joinRuleLabel: '加入权限',
+    joinRuleInvite: '仅受邀加入（私有）',
+    joinRulePublic: '公开房间（任何人可加入）',
+    saveButton: '保存房间设置',
+    saving: '正在保存…',
+    savedSuccess: '房间设置已更新',
+    permissionHint: '修改房间名称、头像、主题或权限需要对应的房间管理员权限等级。',
+  },
+  invite: {
+    buttonLabel: '邀请成员',
+    title: '邀请成员加入房间',
+    subtitle: '输入完整 Matrix ID 或搜索本节点用户目录发送房间邀请。',
+    userIdLabel: '目标用户 Matrix ID',
+    userIdPlaceholder: '例如 @bob:matrix1.ccwu.cc',
+    reasonLabel: '邀请附言（可选）',
+    reasonPlaceholder: '例如：欢迎加入项目讨论组',
+    searchPlaceholder: '搜索本节点用户名或昵称…',
+    searchLoading: '正在搜索用户目录…',
+    searchEmpty: '未搜索到匹配用户，可直接填写完整 Matrix ID 邀请。',
+    alreadyJoined: '已在房间',
+    alreadyInvited: '已邀请',
+    invitedMembersHeader: '已发出邀请',
+    sendInvite: '发送邀请',
+    sending: '正在发送…',
+    invitedSuccess: '已向 {userId} 发送房间邀请',
+    errorInvalidUserId: '请输入有效的 Matrix ID（格式为 @用户名:域名）。',
   },
   time: {
     today: '今天',

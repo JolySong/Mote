@@ -140,8 +140,12 @@ function applyStateEvent(room: ChatRoom, ev: MatrixStateEvent): void {
       break;
     }
     case 'm.room.avatar': {
-      if (typeof content.url === 'string') {
-        room.avatarMxcUrl = content.url;
+      room.avatarMxcUrl = typeof content.url === 'string' && content.url ? content.url : undefined;
+      break;
+    }
+    case 'm.room.join_rules': {
+      if (typeof content.join_rule === 'string') {
+        room.joinRule = content.join_rule as ChatRoom['joinRule'];
       }
       break;
     }

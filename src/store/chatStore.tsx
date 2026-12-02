@@ -10,10 +10,12 @@ import React, {
 import type {
   ChatMessage,
   ChatRoom,
+  DirectoryUser,
   LightboxItem,
   MatrixMessageContent,
   MatrixSession,
   PendingAttachment,
+  RoomJoinRule,
   SyncStatus,
   ToastMessage,
 } from '../types';
@@ -27,15 +29,21 @@ import {
   fetchRoomHistory,
   fetchUserProfile,
   fetchWhoAmI,
+  inviteUserToRoomApi,
   joinRoom,
   kindToMatrixMsgType,
   leaveRoom,
   loginWithPassword,
   logoutSession,
   mergeSyncIntoRooms,
+  registerUser,
+  searchUserDirectoryApi,
   sendReadReceipt,
   sendRoomMessage,
+  setRoomStateEvent,
   timelineEventToChatMessage,
+  updateUserAvatarUrl,
+  updateUserDisplayName,
   uploadMediaWithProgress,
 } from '../api/matrix';
 
@@ -92,6 +100,10 @@ interface ChatContextValue {
   toasts: ToastMessage[];
   signInWithPassword: (serverInput: string, username: string, password: string) => Promise<void>;
   signInWithToken: (serverInput: string, accessToken: string) => Promise<void>;
+  registerAndSignIn: (
+    serverInput: string,
+    params: { username: string; password: string; registrationToken?: string },
+  ) => Promise<void>;
   signOut: () => Promise<void>;
   reconnectSync: () => void;
   selectRoom: (roomId: string | null) => void;
@@ -115,6 +127,25 @@ interface ChatContextValue {
   joinRoomByIdOrAlias: (address: string) => Promise<string>;
   createNewRoom: (payload: { name: string; topic?: string; isPrivate: boolean }) => Promise<string>;
   leaveActiveRoom: (roomId: string) => Promise<void>;
+  updateMyProfile: (payload: {
+    displayName?: string;
+    avatarFile?: File | null;
+    removeAvatar?: boolean;
+    onUploadProgress?: (percent: number) => void;
+  }) => Promise<void>;
+  updateRoomSettings: (
+    roomId: string,
+    payload: {
+      name?: string;
+      topic?: string;
+      joinRule?: RoomJoinRule;
+      avatarFile?: File | null;
+      removeAvatar?: boolean;
+      onUploadProgress?: (percent: number) => void;
+    },
+  ) => Promise<void>;
+  inviteUserToRoom: (roomId: string, userId: string, reason?: string) => Promise<void>;
+  searchDirectoryUsers: (term: string) => Promise<DirectoryUser[]>;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
@@ -267,6 +298,39 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         userId: loginRes.user_id,
         accessToken: loginRes.access_token,
         deviceId: loginRes.device_id || 'WEB_CLIENT',
+        supportsAuthenticatedMedia: discovered.supportsAuthenticatedMedia,
+      };
+
+      try {
+        const profile = await fetchUserProfile(newSession, newSession.userId);
+        newSession.displayName = profile.displayname;
+        newSession.avatarMxcUrl = profile.avatar_url;
+      } catch {
+        // Optional profile lookup
+      }
+
+      saveSession(newSession);
+      setRooms({});
+      setActiveRoomId(null);
+      setSession(newSession);
+    },
+    [],
+  );
+
+  const registerAndSignIn = useCallback(
+    async (
+      serverInput: string,
+      params: { username: string; password: string; registrationToken?: string },
+    ) => {
+      const discovered = await discoverHomeserver(serverInput);
+      const regRes = await registerUser(discovered.baseUrl, params);
+
+      const newSession: MatrixSession = {
+        homeserverUrl: discovered.baseUrl,
+        serverDisplayName: new URL(discovered.baseUrl).host,
+        userId: regRes.user_id,
+        accessToken: regRes.access_token,
+        deviceId: regRes.device_id || 'WEB_CLIENT',
         supportsAuthenticatedMedia: discovered.supportsAuthenticatedMedia,
       };
 
@@ -765,6 +829,155 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session],
   );
 
+  const updateMyProfile = useCallback(
+    async (payload: {
+      displayName?: string;
+      avatarFile?: File | null;
+      removeAvatar?: boolean;
+      onUploadProgress?: (percent: number) => void;
+    }) => {
+      if (!session) throw new Error('Not signed in');
+      let nextAvatarMxc = session.avatarMxcUrl;
+      let nextDisplayName = session.displayName;
+
+      if (payload.avatarFile) {
+        const uploaded = await uploadMediaWithProgress(
+          session,
+          payload.avatarFile,
+          payload.onUploadProgress,
+        );
+        await updateUserAvatarUrl(session, uploaded.content_uri);
+        nextAvatarMxc = uploaded.content_uri;
+      } else if (payload.removeAvatar) {
+        await updateUserAvatarUrl(session, null);
+        nextAvatarMxc = undefined;
+      }
+
+      if (
+        payload.displayName !== undefined &&
+        payload.displayName.trim() !== (session.displayName || '').trim()
+      ) {
+        await updateUserDisplayName(session, payload.displayName);
+        nextDisplayName = payload.displayName.trim() || undefined;
+      }
+
+      const updatedSession: MatrixSession = {
+        ...session,
+        displayName: nextDisplayName,
+        avatarMxcUrl: nextAvatarMxc,
+      };
+      saveSession(updatedSession);
+      setSession(updatedSession);
+
+      // Reflect updated self profile across joined room member maps immediately
+      setRooms((prev) => {
+        const next: Record<string, ChatRoom> = {};
+        for (const [id, room] of Object.entries(prev)) {
+          const selfMember = room.members[session.userId];
+          if (selfMember) {
+            next[id] = {
+              ...room,
+              members: {
+                ...room.members,
+                [session.userId]: {
+                  ...selfMember,
+                  displayName: nextDisplayName || selfMember.displayName,
+                  avatarMxcUrl: nextAvatarMxc,
+                },
+              },
+            };
+          } else {
+            next[id] = room;
+          }
+        }
+        return next;
+      });
+    },
+    [session],
+  );
+
+  const updateRoomSettings = useCallback(
+    async (
+      roomId: string,
+      payload: {
+        name?: string;
+        topic?: string;
+        joinRule?: RoomJoinRule;
+        avatarFile?: File | null;
+        removeAvatar?: boolean;
+        onUploadProgress?: (percent: number) => void;
+      },
+    ) => {
+      if (!session) throw new Error('Not signed in');
+      const currentRoom = rooms[roomId];
+      let nextAvatarMxc = currentRoom?.avatarMxcUrl;
+
+      if (payload.avatarFile) {
+        const uploaded = await uploadMediaWithProgress(
+          session,
+          payload.avatarFile,
+          payload.onUploadProgress,
+        );
+        await setRoomStateEvent(session, roomId, 'm.room.avatar', { url: uploaded.content_uri });
+        nextAvatarMxc = uploaded.content_uri;
+      } else if (payload.removeAvatar) {
+        await setRoomStateEvent(session, roomId, 'm.room.avatar', {});
+        nextAvatarMxc = undefined;
+      }
+
+      if (payload.name !== undefined && payload.name.trim() !== (currentRoom?.name || '').trim()) {
+        await setRoomStateEvent(session, roomId, 'm.room.name', { name: payload.name.trim() });
+      }
+
+      if (payload.topic !== undefined && payload.topic.trim() !== (currentRoom?.topic || '').trim()) {
+        await setRoomStateEvent(session, roomId, 'm.room.topic', { topic: payload.topic.trim() });
+      }
+
+      if (payload.joinRule && payload.joinRule !== currentRoom?.joinRule) {
+        await setRoomStateEvent(session, roomId, 'm.room.join_rules', {
+          join_rule: payload.joinRule,
+        });
+      }
+
+      setRooms((prev) => {
+        const room = prev[roomId];
+        if (!room) return prev;
+        return {
+          ...prev,
+          [roomId]: {
+            ...room,
+            name: payload.name !== undefined ? payload.name.trim() : room.name,
+            topic: payload.topic !== undefined ? payload.topic.trim() : room.topic,
+            joinRule: payload.joinRule || room.joinRule,
+            avatarMxcUrl: nextAvatarMxc,
+          },
+        };
+      });
+    },
+    [session, rooms],
+  );
+
+  const inviteUserToRoom = useCallback(
+    async (roomId: string, userId: string, reason?: string) => {
+      if (!session) throw new Error('Not signed in');
+      await inviteUserToRoomApi(session, roomId, userId, reason);
+    },
+    [session],
+  );
+
+  const searchDirectoryUsers = useCallback(
+    async (term: string): Promise<DirectoryUser[]> => {
+      if (!session || !term.trim()) return [];
+      const res = await searchUserDirectoryApi(session, term, 8);
+      return (res.results || []).map((item) => ({
+        userId: item.user_id,
+        displayName: item.display_name,
+        avatarMxcUrl: item.avatar_url,
+      }));
+    },
+    [session],
+  );
+
   const value = useMemo<ChatContextValue>(
     () => ({
       session,
@@ -778,6 +991,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toasts,
       signInWithPassword,
       signInWithToken,
+      registerAndSignIn,
       signOut,
       reconnectSync,
       selectRoom,
@@ -796,6 +1010,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       joinRoomByIdOrAlias,
       createNewRoom,
       leaveActiveRoom,
+      updateMyProfile,
+      updateRoomSettings,
+      inviteUserToRoom,
+      searchDirectoryUsers,
     }),
     [
       session,
@@ -809,6 +1027,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       toasts,
       signInWithPassword,
       signInWithToken,
+      registerAndSignIn,
       signOut,
       reconnectSync,
       selectRoom,
@@ -824,6 +1043,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       joinRoomByIdOrAlias,
       createNewRoom,
       leaveActiveRoom,
+      updateMyProfile,
+      updateRoomSettings,
+      inviteUserToRoom,
+      searchDirectoryUsers,
     ],
   );
 

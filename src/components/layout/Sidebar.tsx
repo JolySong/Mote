@@ -4,6 +4,7 @@ import {
   LogOut,
   Plus,
   Search,
+  Settings,
   WifiOff,
   X,
 } from 'lucide-react';
@@ -12,15 +13,17 @@ import { useI18n } from '../../i18n';
 import type { RoomFilter } from '../../types';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
+import { BrandIcon } from '../common/BrandIcon';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { LocaleToggle } from '../common/LocaleToggle';
 import { RoomListItem } from './RoomListItem';
 
 interface SidebarProps {
   onOpenRoomModal: () => void;
+  onOpenProfileModal: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileModal }) => {
   const {
     session,
     rooms,
@@ -98,21 +101,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal }) => {
     <aside className="h-full w-full flex flex-col bg-[#F1F3F6] dark:bg-[#0F141B] border-r border-slate-200/80 dark:border-slate-800/90">
       {/* Top Brand + New Room Action */}
       <div className="px-4 pt-4 pb-3 flex items-center justify-between gap-2">
-        <div className="min-w-0">
-          <div className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
-            {t.common.appName}
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
-            {syncStatus === 'error' || syncStatus === 'reconnecting' ? (
-              <WifiOff className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
-            ) : null}
-            <span className="truncate">{syncLabel}</span>
-            {session?.serverDisplayName && (
-              <>
-                <span aria-hidden="true">·</span>
-                <span className="font-mono truncate">{session.serverDisplayName}</span>
-              </>
-            )}
+        <div className="min-w-0 flex items-center gap-2.5">
+          <BrandIcon size="sm" />
+          <div className="min-w-0">
+            <div className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 truncate">
+              {t.common.appName}
+            </div>
+            <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 truncate">
+              {syncStatus === 'error' || syncStatus === 'reconnecting' ? (
+                <WifiOff className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" />
+              ) : null}
+              <span className="truncate">{syncLabel}</span>
+              {session?.serverDisplayName && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono truncate">{session.serverDisplayName}</span>
+                </>
+              )}
+            </div>
           </div>
         </div>
 
@@ -253,15 +259,20 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal }) => {
             <ThemeToggle compact />
           </div>
 
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0 flex items-center gap-2.5">
+          <div className="flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenProfileModal}
+              title={t.profile.openSettings}
+              className="min-w-0 flex-1 -ml-1.5 px-1.5 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 text-left transition-colors group"
+            >
               <Avatar
                 id={session.userId}
                 label={userDisplay}
                 mxcUrl={session.avatarMxcUrl}
                 size="sm"
               />
-              <div className="min-w-0">
+              <div className="min-w-0 flex-1">
                 <div className="text-xs font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {userDisplay}
                 </div>
@@ -269,7 +280,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal }) => {
                   {session.userId}
                 </div>
               </div>
-            </div>
+              <Settings
+                className="h-3.5 w-3.5 text-slate-400 group-hover:text-slate-700 dark:group-hover:text-slate-200 shrink-0"
+                aria-hidden="true"
+              />
+            </button>
 
             <button
               type="button"
