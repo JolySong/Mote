@@ -1,0 +1,147 @@
+import React, { useMemo } from 'react';
+import { ArrowDown, Loader2, MessageSquare } from 'lucide-react';
+import type { ChatMessage, ChatRoom } from '../../types';
+import { formatDateDivider, useI18n } from '../../i18n';
+import { useAutoscroll } from '../../hooks/useAutoscroll';
+import { MessageCard } from './MessageCard';
+
+interface TimelineProps {
+  room: ChatRoom;
+  selfUserId: string;
+  onReply: (msg: ChatMessage) => void;
+  onRetry: (messageId: string) => void;
+  onRemoveFailed: (messageId: string) => void;
+  onLoadEarlier: () => void;
+}
+
+function getDayKey(ts: number): string {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+}
+
+export const Timeline: React.FC<TimelineProps> = ({
+  room,
+  selfUserId,
+  onReply,
+  onRetry,
+  onRemoveFailed,
+  onLoadEarlier,
+}) => {
+  const { locale, t } = useI18n();
+  const { containerRef, isNearBottom, handleScroll, scrollToBottom } = useAutoscroll(
+    room.roomId,
+    room.messages.length,
+  );
+
+  const messageById = useMemo(() => {
+    const map = new Map<string, ChatMessage>();
+    for (const m of room.messages) {
+      map.set(m.id, m);
+    }
+    return map;
+  }, [room.messages]);
+
+  return (
+    <div className="relative flex-1 min-h-0 flex flex-col">
+      <div
+        ref={containerRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5"
+      >
+        <div className="max-w-4xl mx-auto">
+          {/* Load Earlier History Trigger */}
+          {room.messages.length > 0 && (
+            <div className="mb-6 flex justify-center">
+              {room.hasMoreHistory && room.prevBatch ? (
+                <button
+                  type="button"
+                  disabled={room.isLoadingHistory}
+                  onClick={onLoadEarlier}
+                  className="px-4 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white dark:bg-[#141B24] text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+                >
+                  {room.isLoadingHistory && (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  )}
+                  <span>
+                    {room.isLoadingHistory ? t.chat.loadingEarlier : t.chat.loadEarlier}
+                  </span>
+                </button>
+              ) : (
+                <span className="text-xs text-slate-400 dark:text-slate-500">
+                  {t.chat.beginningOfHistory}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Empty State */}
+          {room.messages.length === 0 ? (
+            <div className="py-20 text-center max-w-sm mx-auto space-y-2.5">
+              <div className="mx-auto h-11 w-11 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 flex items-center justify-center">
+                <MessageSquare className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                {t.chat.emptyTimelineTitle}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.chat.emptyTimelineDesc}
+              </p>
+            </div>
+          ) : (
+            room.messages.map((msg, idx) => {
+              const prev = idx > 0 ? room.messages[idx - 1] : null;
+              const currentDay = getDayKey(msg.timestamp);
+              const prevDay = prev ? getDayKey(prev.timestamp) : null;
+              const showDateDivider = currentDay !== prevDay;
+
+              const isGroupedWithPrev =
+                !showDateDivider &&
+                Boolean(prev) &&
+                prev!.senderId === msg.senderId &&
+                msg.timestamp - prev!.timestamp < 5 * 60 * 1000;
+
+              return (
+                <React.Fragment key={msg.txnId || msg.id}>
+                  {showDateDivider && (
+                    <div className="my-6 flex items-center gap-4">
+                      <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
+                      <span className="text-xs font-medium text-slate-500 dark:text-slate-400 whitespace-nowrap">
+                        {formatDateDivider(msg.timestamp, locale, t)}
+                      </span>
+                      <div className="h-px flex-1 bg-slate-200/80 dark:bg-slate-800" />
+                    </div>
+                  )}
+
+                  <MessageCard
+                    message={msg}
+                    room={room}
+                    isOwn={msg.senderId === selfUserId}
+                    isGroupedWithPrev={isGroupedWithPrev}
+                    repliedMessage={
+                      msg.replyToEventId ? messageById.get(msg.replyToEventId) : undefined
+                    }
+                    onReply={onReply}
+                    onRetry={onRetry}
+                    onRemoveFailed={onRemoveFailed}
+                  />
+                </React.Fragment>
+              );
+            })
+          )}
+        </div>
+      </div>
+
+      {/* Floating Scroll-to-Latest Button */}
+      {!isNearBottom && room.messages.length > 0 && (
+        <button
+          type="button"
+          onClick={() => scrollToBottom(true)}
+          className="absolute bottom-4 right-5 h-9 px-3.5 rounded-xl bg-white dark:bg-[#19222E] border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+        >
+          <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
+          <span>{t.chat.scrollToLatest}</span>
+        </button>
+      )}
+    </div>
+  );
+};

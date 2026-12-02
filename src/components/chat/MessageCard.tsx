@@ -1,0 +1,297 @@
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  Copy,
+  CornerUpLeft,
+  Loader2,
+  RotateCcw,
+  Trash2,
+} from 'lucide-react';
+import type { ChatMessage, ChatRoom } from '../../types';
+import { formatClockTime, interpolate, useI18n } from '../../i18n';
+import { formatMatrixLocalpart } from '../../api/matrix';
+import { Avatar } from '../common/Avatar';
+import { MessageContent } from './MessageContent';
+import { MediaRenderer } from './MediaRenderer';
+
+interface MessageCardProps {
+  message: ChatMessage;
+  room: ChatRoom;
+  isOwn: boolean;
+  isGroupedWithPrev: boolean;
+  repliedMessage?: ChatMessage;
+  onReply: (message: ChatMessage) => void;
+  onRetry: (messageId: string) => void;
+  onRemoveFailed: (messageId: string) => void;
+}
+
+export const MessageCard: React.FC<MessageCardProps> = ({
+  message,
+  room,
+  isOwn,
+  isGroupedWithPrev,
+  repliedMessage,
+  onReply,
+  onRetry,
+  onRemoveFailed,
+}) => {
+  const { locale, t } = useI18n();
+  const [copied, setCopied] = useState(false);
+
+  const member = room.members[message.senderId];
+  const senderName = member?.displayName || formatMatrixLocalpart(message.senderId);
+  const receipts = room.readReceipts[message.id] || [];
+
+  const isMediaOrEncrypted =
+    message.type === 'encrypted' ||
+    message.msgtype === 'm.image' ||
+    message.msgtype === 'm.video' ||
+    message.msgtype === 'm.audio' ||
+    message.msgtype === 'm.file';
+
+  const handleCopyText = async () => {
+    if (!message.body) return;
+    try {
+      await navigator.clipboard.writeText(message.body);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // ignore
+    }
+  };
+
+  const renderReplySnippet = () => {
+    if (!message.replyToEventId) return null;
+    const targetSender = repliedMessage
+      ? room.members[repliedMessage.senderId]?.displayName ||
+        formatMatrixLocalpart(repliedMessage.senderId)
+      : '';
+
+    return (
+      <div
+        className={`mb-2 rounded-lg px-2.5 py-2 border text-xs space-y-0.5 ${
+          isOwn
+            ? 'border-teal-700/15 dark:border-teal-400/15 bg-white/60 dark:bg-slate-900/50'
+            : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/90 dark:bg-slate-900/60'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+          <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <span className="truncate">{targetSender || t.chat.replyingTo}</span>
+        </div>
+        <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words">
+          {repliedMessage
+            ? repliedMessage.type === 'encrypted'
+              ? t.sidebar.encryptedPreview
+              : repliedMessage.body || repliedMessage.filename
+            : t.chat.originalMessageUnavailable}
+        </p>
+      </div>
+    );
+  };
+
+  const renderReadReceipts = () => {
+    if (receipts.length === 0) return null;
+    const firstReader =
+      room.members[receipts[0].userId]?.displayName || formatMatrixLocalpart(receipts[0].userId);
+    const label =
+      receipts.length === 1
+        ? interpolate(t.chat.readBySingle, { name: firstReader })
+        : interpolate(t.chat.readByMultiple, {
+            name: firstReader,
+            count: receipts.length - 1,
+          });
+
+    return (
+      <div
+        className={`mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 dark:text-slate-500 ${
+          isOwn ? 'justify-end' : 'justify-start'
+        }`}
+      >
+        <div className="flex items-center -space-x-1">
+          {receipts.slice(0, 3).map((r) => {
+            const m = room.members[r.userId];
+            return (
+              <Avatar
+                key={r.userId}
+                id={r.userId}
+                label={m?.displayName || formatMatrixLocalpart(r.userId)}
+                mxcUrl={m?.avatarMxcUrl}
+                size="xs"
+              />
+            );
+          })}
+        </div>
+        <span>{label}</span>
+      </div>
+    );
+  };
+
+  return (
+    <article
+      className={`group flex gap-3 ${isOwn ? 'justify-end' : 'justify-start'} ${
+        isGroupedWithPrev ? 'mt-1.5' : 'mt-5'
+      }`}
+    >
+      {/* Left Avatar Slot for Others */}
+      {!isOwn && (
+        <div className="w-8 shrink-0 pt-0.5">
+          {!isGroupedWithPrev && (
+            <Avatar
+              id={message.senderId}
+              label={senderName}
+              mxcUrl={member?.avatarMxcUrl}
+              size="sm"
+            />
+          )}
+        </div>
+      )}
+
+      <div
+        className={`min-w-0 max-w-[min(42rem,85%)] flex flex-col ${
+          isOwn ? 'items-end' : 'items-start'
+        }`}
+      >
+        {/* Sender Name & Timestamp Header */}
+        {!isGroupedWithPrev && (
+          <div
+            className={`mb-1 px-0.5 flex items-center gap-2 text-xs ${
+              isOwn ? 'flex-row-reverse' : 'flex-row'
+            }`}
+          >
+            <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+              {isOwn ? t.common.you : senderName}
+            </span>
+            <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+              {formatClockTime(message.timestamp, locale)}
+            </span>
+          </div>
+        )}
+
+        {/* Message Card + Hover Quick Actions */}
+        <div
+          className={`flex items-end gap-1.5 max-w-full ${
+            isOwn ? 'flex-row-reverse' : 'flex-row'
+          }`}
+        >
+          <div
+            className={`rounded-2xl px-4 py-3 border transition-colors ${
+              message.status === 'failed'
+                ? 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/80'
+                : isOwn
+                  ? 'bg-[#E6F4F1] dark:bg-[#132A2B] border-teal-700/15 dark:border-teal-400/20'
+                  : 'bg-white dark:bg-[#141B24] border-slate-200/90 dark:border-slate-800'
+            } ${
+              message.status === 'sending' || message.status === 'uploading'
+                ? 'opacity-90'
+                : ''
+            }`}
+          >
+            {renderReplySnippet()}
+
+            {message.type === 'redacted' ? (
+              <p className="text-sm italic text-slate-400 dark:text-slate-500">
+                {t.chat.messageRedacted}
+              </p>
+            ) : isMediaOrEncrypted ? (
+              <MediaRenderer message={message} />
+            ) : (
+              <MessageContent body={message.body} isOwn={isOwn} />
+            )}
+
+            {/* Inline Status Row for grouped timestamp or delivery state */}
+            <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px]">
+              {isGroupedWithPrev && (
+                <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                  {formatClockTime(message.timestamp, locale)}
+                </span>
+              )}
+
+              {message.status === 'sending' && (
+                <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  <span>{t.chat.statusSending}</span>
+                </span>
+              )}
+
+              {message.status === 'uploading' && (
+                <span className="inline-flex items-center gap-1 font-mono tabular-nums text-teal-700 dark:text-teal-300">
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                  <span>
+                    {interpolate(t.chat.statusUploading, {
+                      progress: message.uploadProgress ?? 0,
+                    })}
+                  </span>
+                </span>
+              )}
+            </div>
+
+            {/* Delivery Error Bar + Retry */}
+            {message.status === 'failed' && (
+              <div className="mt-2 pt-2 border-t border-rose-200/80 dark:border-rose-800/70 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-1.5 text-rose-700 dark:text-rose-300 min-w-0">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
+                    {t.chat.statusFailed}
+                    {message.errorMessage ? ` · ${message.errorMessage}` : ''}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onRetry(message.id)}
+                    className="px-2.5 py-1 rounded-md bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium inline-flex items-center gap-1 whitespace-nowrap"
+                  >
+                    <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                    <span>{t.common.retry}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRemoveFailed(message.id)}
+                    aria-label={t.common.remove}
+                    className="p-1 rounded-md text-rose-600 hover:bg-rose-100 dark:text-rose-300 dark:hover:bg-rose-900/50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Subtle Hover Action Buttons */}
+          {message.status === 'sent' && message.type !== 'redacted' && (
+            <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 pb-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => onReply(message)}
+                title={t.chat.replyAction}
+                aria-label={t.chat.replyAction}
+                className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+              >
+                <CornerUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+              {message.body && message.type === 'message' && (
+                <button
+                  type="button"
+                  onClick={() => void handleCopyText()}
+                  title={copied ? t.common.copied : t.common.copy}
+                  aria-label={t.common.copy}
+                  className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+                >
+                  {copied ? (
+                    <Check className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {renderReadReceipts()}
+      </div>
+    </article>
+  );
+};

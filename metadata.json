@@ -1,0 +1,6 @@
+{
+  "name": "Continuwuity Web",
+  "description": "Modern card-based Matrix web client built for Continuwuity homeservers with real-time sync, bilingual UI, and clipboard/drag-and-drop media uploads.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

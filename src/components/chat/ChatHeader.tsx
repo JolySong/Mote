@@ -1,0 +1,88 @@
+import React from 'react';
+import { ChevronLeft, Info, Lock, LockOpen } from 'lucide-react';
+import type { ChatRoom } from '../../types';
+import { interpolate, useI18n } from '../../i18n';
+import { Avatar } from '../common/Avatar';
+
+interface ChatHeaderProps {
+  room: ChatRoom;
+  isInspectorOpen: boolean;
+  onToggleInspector: () => void;
+  onBackMobile: () => void;
+}
+
+export const ChatHeader: React.FC<ChatHeaderProps> = ({
+  room,
+  isInspectorOpen,
+  onToggleInspector,
+  onBackMobile,
+}) => {
+  const { t } = useI18n();
+  const displayName = room.name || room.canonicalAlias || t.common.unnamedRoom;
+
+  return (
+    <header className="h-16 px-4 lg:px-6 bg-white/95 dark:bg-[#131922]/95 backdrop-blur-xs border-b border-slate-200/80 dark:border-slate-800/90 flex items-center justify-between gap-4 shrink-0">
+      <div className="min-w-0 flex items-center gap-3">
+        <button
+          type="button"
+          onClick={onBackMobile}
+          aria-label={t.common.back}
+          className="lg:hidden h-10 w-10 -ml-1.5 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+        >
+          <ChevronLeft className="h-5 w-5" aria-hidden="true" />
+        </button>
+
+        <Avatar id={room.roomId} label={displayName} mxcUrl={room.avatarMxcUrl} size="md" />
+
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-50 truncate">
+              {displayName}
+            </h1>
+          </div>
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400 truncate">
+            <span className="tabular-nums whitespace-nowrap">
+              {interpolate(t.chat.membersCount, { count: Math.max(room.memberCount, 1) })}
+            </span>
+            <span aria-hidden="true">·</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap">
+              {room.encryption.isEncrypted ? (
+                <>
+                  <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                  <span className="text-amber-700 dark:text-amber-300">{t.chat.encryptedRoom}</span>
+                </>
+              ) : (
+                <>
+                  <LockOpen className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span>{t.chat.unencryptedRoom}</span>
+                </>
+              )}
+            </span>
+            {room.topic && (
+              <>
+                <span className="hidden sm:inline" aria-hidden="true">
+                  ·
+                </span>
+                <span className="hidden sm:inline truncate">{room.topic}</span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={onToggleInspector}
+        aria-pressed={isInspectorOpen}
+        className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
+          isInspectorOpen
+            ? 'border-teal-600/40 bg-teal-50 text-teal-800 dark:border-teal-400/30 dark:bg-teal-950/40 dark:text-teal-200'
+            : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+        }`}
+      >
+        <Info className="h-3.5 w-3.5" aria-hidden="true" />
+        <span className="hidden sm:inline">{t.chat.roomDetails}</span>
+      </button>
+    </header>
+  );
+};

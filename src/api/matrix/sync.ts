@@ -1,0 +1,514 @@
+import type {
+  ChatMessage,
+  ChatRoom,
+  MatrixEncryptedContent,
+  MatrixMessageContent,
+  MatrixSession,
+  MatrixStateEvent,
+  MatrixSyncJoinedRoom,
+  MatrixSyncResponse,
+  MatrixTimelineEvent,
+  RoomMember,
+  SyncStatus,
+} from '../../types';
+import { MatrixApiError, syncOnce } from './client';
+
+export function formatMatrixLocalpart(userId: string): string {
+  if (!userId.startsWith('@')) return userId;
+  const colonIdx = userId.indexOf(':');
+  return colonIdx > 1 ? userId.slice(1, colonIdx) : userId.slice(1);
+}
+
+export function stripReplyFallback(body: string, hasReply: boolean): string {
+  if (!hasReply || !body.startsWith('> ')) return body;
+  const lines = body.split('\n');
+  let idx = 0;
+  while (idx < lines.length && lines[idx].startsWith('>')) {
+    idx += 1;
+  }
+  if (idx < lines.length && lines[idx].trim() === '') {
+    idx += 1;
+  }
+  const stripped = lines.slice(idx).join('\n').trimStart();
+  return stripped || body;
+}
+
+export function timelineEventToChatMessage(
+  roomId: string,
+  ev: MatrixTimelineEvent,
+): ChatMessage | null {
+  if (ev.unsigned?.redacted_because) {
+    return {
+      id: ev.event_id,
+      txnId: ev.unsigned?.transaction_id,
+      roomId,
+      senderId: ev.sender,
+      timestamp: ev.origin_server_ts || Date.now(),
+      type: 'redacted',
+      msgtype: 'm.notice',
+      body: '',
+      status: 'sent',
+    };
+  }
+
+  if (ev.type === 'm.room.encrypted') {
+    const enc = ev.content as MatrixEncryptedContent;
+    return {
+      id: ev.event_id,
+      txnId: ev.unsigned?.transaction_id,
+      roomId,
+      senderId: ev.sender,
+      timestamp: ev.origin_server_ts || Date.now(),
+      type: 'encrypted',
+      msgtype: 'm.room.encrypted',
+      body: '',
+      encryptionAlgorithm: enc.algorithm || 'm.megolm.v1.aes-sha2',
+      encryptionSessionId: enc.session_id,
+      encryptionDeviceId: enc.device_id,
+      status: 'sent',
+    };
+  }
+
+  if (ev.type !== 'm.room.message') {
+    return null;
+  }
+
+  const content = ev.content as unknown as MatrixMessageContent;
+  const replyToEventId = content['m.relates_to']?.['m.in_reply_to']?.event_id;
+  const rawBody = typeof content.body === 'string' ? content.body : '';
+  const body = stripReplyFallback(rawBody, Boolean(replyToEventId));
+
+  return {
+    id: ev.event_id,
+    txnId: ev.unsigned?.transaction_id,
+    roomId,
+    senderId: ev.sender,
+    timestamp: ev.origin_server_ts || Date.now(),
+    type: content.msgtype === 'm.notice' ? 'notice' : 'message',
+    msgtype: content.msgtype || 'm.text',
+    body,
+    filename: typeof content.filename === 'string' ? content.filename : undefined,
+    mxcUrl: typeof content.url === 'string' ? content.url : undefined,
+    mediaInfo: content.info,
+    replyToEventId,
+    status: 'sent',
+  };
+}
+
+function createEmptyRoom(roomId: string, membership: 'join' | 'invite'): ChatRoom {
+  return {
+    roomId,
+    name: '',
+    isDirect: false,
+    membership,
+    memberCount: 0,
+    members: {},
+    encryption: {
+      isEncrypted: false,
+      deviceKeyStatus: 'not-encrypted',
+    },
+    messages: [],
+    typingUserIds: [],
+    readReceipts: {},
+    unreadCount: 0,
+    highlightCount: 0,
+    hasMoreHistory: true,
+    isLoadingHistory: false,
+    lastActivityTs: 0,
+  };
+}
+
+function applyStateEvent(room: ChatRoom, ev: MatrixStateEvent): void {
+  const content = ev.content || {};
+  switch (ev.type) {
+    case 'm.room.name': {
+      if (typeof content.name === 'string') {
+        room.name = content.name.trim();
+      }
+      break;
+    }
+    case 'm.room.canonical_alias': {
+      if (typeof content.alias === 'string') {
+        room.canonicalAlias = content.alias;
+      }
+      break;
+    }
+    case 'm.room.topic': {
+      if (typeof content.topic === 'string') {
+        room.topic = content.topic;
+      }
+      break;
+    }
+    case 'm.room.avatar': {
+      if (typeof content.url === 'string') {
+        room.avatarMxcUrl = content.url;
+      }
+      break;
+    }
+    case 'm.room.encryption': {
+      room.encryption = {
+        isEncrypted: true,
+        algorithm:
+          typeof content.algorithm === 'string' ? content.algorithm : 'm.megolm.v1.aes-sha2',
+        rotationPeriodMs:
+          typeof content.rotation_period_ms === 'number'
+            ? content.rotation_period_ms
+            : undefined,
+        deviceKeyStatus: 'unverified-web-session',
+      };
+      break;
+    }
+    case 'm.room.member': {
+      const targetUserId = ev.state_key;
+      if (!targetUserId) break;
+      const membership = content.membership as RoomMember['membership'] | undefined;
+      if (!membership) break;
+      const existing = room.members[targetUserId];
+      room.members[targetUserId] = {
+        userId: targetUserId,
+        displayName:
+          typeof content.displayname === 'string' && content.displayname.trim()
+            ? content.displayname.trim()
+            : existing?.displayName || formatMatrixLocalpart(targetUserId),
+        avatarMxcUrl:
+          typeof content.avatar_url === 'string' ? content.avatar_url : existing?.avatarMxcUrl,
+        membership,
+      };
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+function resolveRoomDisplayName(
+  room: ChatRoom,
+  selfUserId: string,
+  heroes?: string[],
+): string {
+  if (room.name) return room.name;
+  if (room.canonicalAlias) return room.canonicalAlias;
+
+  const candidateIds = (heroes && heroes.length > 0 ? heroes : Object.keys(room.members)).filter(
+    (id) => id !== selfUserId && room.members[id]?.membership !== 'leave',
+  );
+  if (candidateIds.length > 0) {
+    const names = candidateIds
+      .slice(0, 3)
+      .map((id) => room.members[id]?.displayName || formatMatrixLocalpart(id));
+    return names.join(', ');
+  }
+  return '';
+}
+
+function mergeTimelineMessages(
+  existing: ChatMessage[],
+  incoming: ChatMessage[],
+  redactedEventIds: Set<string>,
+): ChatMessage[] {
+  const next = existing.map((msg) =>
+    redactedEventIds.has(msg.id)
+      ? { ...msg, type: 'redacted' as const, body: '', mxcUrl: undefined }
+      : msg,
+  );
+
+  for (const item of incoming) {
+    // Reconcile optimistic message by transaction_id or event_id
+    const matchIndex = next.findIndex(
+      (m) =>
+        m.id === item.id ||
+        (item.txnId && m.txnId && m.txnId === item.txnId),
+    );
+    if (matchIndex >= 0) {
+      const prev = next[matchIndex];
+      if (prev.localPreviewUrl) {
+        URL.revokeObjectURL(prev.localPreviewUrl);
+      }
+      next[matchIndex] = { ...item, status: 'sent' };
+    } else {
+      next.push(item);
+    }
+  }
+
+  next.sort((a, b) => a.timestamp - b.timestamp);
+  return next;
+}
+
+export function extractDirectRoomIds(sync: MatrixSyncResponse): Set<string> | null {
+  const events = sync.account_data?.events;
+  if (!events) return null;
+  const directEv = events.find((e) => e.type === 'm.direct');
+  if (!directEv || !directEv.content) return null;
+  const ids = new Set<string>();
+  for (const val of Object.values(directEv.content)) {
+    if (Array.isArray(val)) {
+      for (const id of val) {
+        if (typeof id === 'string') ids.add(id);
+      }
+    }
+  }
+  return ids;
+}
+
+export function mergeSyncIntoRooms(
+  prevRooms: Record<string, ChatRoom>,
+  sync: MatrixSyncResponse,
+  selfUserId: string,
+  directRoomIds: Set<string>,
+): Record<string, ChatRoom> {
+  const nextRooms: Record<string, ChatRoom> = { ...prevRooms };
+
+  // Remove rooms we left
+  if (sync.rooms?.leave) {
+    for (const leftId of Object.keys(sync.rooms.leave)) {
+      delete nextRooms[leftId];
+    }
+  }
+
+  // Handle invites
+  if (sync.rooms?.invite) {
+    for (const [roomId, invited] of Object.entries(sync.rooms.invite)) {
+      const base = nextRooms[roomId]
+        ? { ...nextRooms[roomId], members: { ...nextRooms[roomId].members } }
+        : createEmptyRoom(roomId, 'invite');
+      base.membership = 'invite';
+      for (const ev of invited.invite_state?.events || []) {
+        applyStateEvent(base, ev);
+        if (ev.type === 'm.room.member' && ev.state_key === selfUserId) {
+          base.inviterId = ev.sender;
+        }
+      }
+      base.name = resolveRoomDisplayName(base, selfUserId);
+      base.lastActivityTs = base.lastActivityTs || Date.now();
+      nextRooms[roomId] = base;
+    }
+  }
+
+  // Handle joined rooms
+  if (sync.rooms?.join) {
+    for (const [roomId, joined] of Object.entries(sync.rooms.join)) {
+      const existing = nextRooms[roomId];
+      const room: ChatRoom = existing
+        ? {
+            ...existing,
+            members: { ...existing.members },
+            readReceipts: { ...existing.readReceipts },
+            encryption: { ...existing.encryption },
+          }
+        : createEmptyRoom(roomId, 'join');
+
+      room.membership = 'join';
+      room.isDirect = directRoomIds.has(roomId);
+
+      // Apply state events
+      for (const ev of joined.state?.events || []) {
+        applyStateEvent(room, ev);
+      }
+
+      // Apply timeline events (both state and messages)
+      const incomingMessages: ChatMessage[] = [];
+      const redactedIds = new Set<string>();
+      for (const ev of joined.timeline?.events || []) {
+        if (ev.state_key !== undefined) {
+          applyStateEvent(room, ev as unknown as MatrixStateEvent);
+        }
+        if (ev.type === 'm.room.redaction') {
+          const targetId = (ev as unknown as { redacts?: string }).redacts;
+          if (targetId) redactedIds.add(targetId);
+        }
+        const msg = timelineEventToChatMessage(roomId, ev);
+        if (msg) {
+          incomingMessages.push(msg);
+        }
+      }
+
+      if (incomingMessages.length > 0 || redactedIds.size > 0) {
+        room.messages = mergeTimelineMessages(room.messages, incomingMessages, redactedIds);
+      }
+
+      if (joined.timeline?.prev_batch && !room.prevBatch) {
+        room.prevBatch = joined.timeline.prev_batch;
+      }
+
+      // Summary counts & hero name resolution
+      const joinedCount = joined.summary?.['m.joined_member_count'];
+      if (typeof joinedCount === 'number') {
+        room.memberCount = joinedCount;
+      } else {
+        const activeMembers = Object.values(room.members).filter((m) => m.membership === 'join');
+        if (activeMembers.length > 0) {
+          room.memberCount = Math.max(room.memberCount, activeMembers.length);
+        }
+      }
+
+      room.name = resolveRoomDisplayName(room, selfUserId, joined.summary?.['m.heroes']);
+
+      // Ephemeral events: typing & read receipts
+      applyEphemeralEvents(room, joined, selfUserId);
+
+      // Unread notifications
+      if (joined.unread_notifications) {
+        if (typeof joined.unread_notifications.notification_count === 'number') {
+          room.unreadCount = joined.unread_notifications.notification_count;
+        }
+        if (typeof joined.unread_notifications.highlight_count === 'number') {
+          room.highlightCount = joined.unread_notifications.highlight_count;
+        }
+      }
+
+      const lastMsg = room.messages[room.messages.length - 1];
+      if (lastMsg) {
+        room.lastActivityTs = Math.max(room.lastActivityTs, lastMsg.timestamp);
+      }
+
+      nextRooms[roomId] = room;
+    }
+  }
+
+  // Update direct flags across all rooms if m.direct changed
+  for (const roomId of Object.keys(nextRooms)) {
+    const isDirect = directRoomIds.has(roomId);
+    if (nextRooms[roomId].isDirect !== isDirect) {
+      nextRooms[roomId] = { ...nextRooms[roomId], isDirect };
+    }
+  }
+
+  return nextRooms;
+}
+
+function applyEphemeralEvents(
+  room: ChatRoom,
+  joined: MatrixSyncJoinedRoom,
+  selfUserId: string,
+): void {
+  for (const ep of joined.ephemeral?.events || []) {
+    if (ep.type === 'm.typing') {
+      const userIds = Array.isArray(ep.content?.user_ids)
+        ? (ep.content.user_ids as unknown[]).filter(
+            (id): id is string => typeof id === 'string' && id !== selfUserId,
+          )
+        : [];
+      room.typingUserIds = userIds;
+    } else if (ep.type === 'm.receipt' && ep.content) {
+      for (const [eventId, receiptTypes] of Object.entries(ep.content)) {
+        const readMap = (receiptTypes as Record<string, unknown>)?.['m.read'] as
+          | Record<string, { ts?: number }>
+          | undefined;
+        if (!readMap) continue;
+
+        for (const [readerId, meta] of Object.entries(readMap)) {
+          if (readerId === selfUserId) continue;
+          // Remove reader from previous events so each user appears at their latest read marker
+          for (const existingEventId of Object.keys(room.readReceipts)) {
+            const filtered = room.readReceipts[existingEventId].filter(
+              (entry) => entry.userId !== readerId,
+            );
+            if (filtered.length === 0) {
+              delete room.readReceipts[existingEventId];
+            } else {
+              room.readReceipts[existingEventId] = filtered;
+            }
+          }
+          const current = room.readReceipts[eventId] || [];
+          room.readReceipts[eventId] = [
+            ...current,
+            { userId: readerId, ts: meta?.ts || Date.now() },
+          ];
+        }
+      }
+    }
+  }
+}
+
+export interface SyncLoopCallbacks {
+  onStatusChange: (status: SyncStatus, errorMessage?: string) => void;
+  onSyncData: (response: MatrixSyncResponse) => void;
+  onAuthExpired: () => void;
+}
+
+export class MatrixSyncLoop {
+  private session: MatrixSession;
+  private callbacks: SyncLoopCallbacks;
+  private since?: string;
+  private running = false;
+  private abortController: AbortController | null = null;
+  private backoffMs = 1500;
+  private retryTimer: number | null = null;
+
+  constructor(session: MatrixSession, callbacks: SyncLoopCallbacks) {
+    this.session = session;
+    this.callbacks = callbacks;
+  }
+
+  start(): void {
+    if (this.running) return;
+    this.running = true;
+    this.callbacks.onStatusChange('connecting');
+    void this.pollLoop();
+  }
+
+  stop(): void {
+    this.running = false;
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.abortController?.abort();
+    this.abortController = null;
+  }
+
+  reconnectNow(): void {
+    if (!this.running) {
+      this.start();
+      return;
+    }
+    if (this.retryTimer !== null) {
+      window.clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.abortController?.abort();
+    this.backoffMs = 1500;
+    this.callbacks.onStatusChange('connecting');
+    void this.pollLoop();
+  }
+
+  private async pollLoop(): Promise<void> {
+    while (this.running) {
+      this.abortController = new AbortController();
+      try {
+        const res = await syncOnce(this.session, this.since, 25000, this.abortController.signal);
+        if (!this.running) return;
+        this.since = res.next_batch;
+        this.backoffMs = 1500;
+        this.callbacks.onSyncData(res);
+        this.callbacks.onStatusChange('connected');
+      } catch (err) {
+        if (!this.running) return;
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        if (err instanceof MatrixApiError && (err.status === 401 || err.errcode === 'M_UNKNOWN_TOKEN')) {
+          this.stop();
+          this.callbacks.onAuthExpired();
+          return;
+        }
+
+        const msg = err instanceof Error ? err.message : 'Sync connection failed';
+        this.callbacks.onStatusChange(this.since ? 'reconnecting' : 'error', msg);
+
+        const waitMs =
+          err instanceof MatrixApiError && err.retryAfterMs
+            ? Math.max(err.retryAfterMs, 1500)
+            : this.backoffMs;
+        this.backoffMs = Math.min(this.backoffMs * 2, 15000);
+
+        await new Promise<void>((resolve) => {
+          this.retryTimer = window.setTimeout(() => {
+            this.retryTimer = null;
+            resolve();
+          }, waitMs);
+        });
+      }
+    }
+  }
+}

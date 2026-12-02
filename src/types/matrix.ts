@@ -1,0 +1,172 @@
+/**
+ * Raw Matrix Client-Server API types compatible with Continuwuity homeservers.
+ */
+
+export interface WellKnownClientResponse {
+  'm.homeserver'?: {
+    base_url?: string;
+  };
+  'm.identity_server'?: {
+    base_url?: string;
+  };
+}
+
+export interface ServerVersionsResponse {
+  versions: string[];
+  unstable_features?: Record<string, boolean>;
+}
+
+export interface LoginFlow {
+  type: string;
+}
+
+export interface LoginFlowsResponse {
+  flows: LoginFlow[];
+}
+
+export interface LoginResponse {
+  user_id: string;
+  access_token: string;
+  device_id?: string;
+  home_server?: string;
+  well_known?: WellKnownClientResponse;
+}
+
+export interface WhoAmIResponse {
+  user_id: string;
+  device_id?: string;
+  is_guest?: boolean;
+}
+
+export interface MatrixMediaInfo {
+  mimetype?: string;
+  size?: number;
+  w?: number;
+  h?: number;
+  duration?: number;
+  thumbnail_url?: string;
+  thumbnail_info?: {
+    mimetype?: string;
+    size?: number;
+    w?: number;
+    h?: number;
+  };
+}
+
+export type MatrixMsgType =
+  | 'm.text'
+  | 'm.notice'
+  | 'm.emote'
+  | 'm.image'
+  | 'm.video'
+  | 'm.audio'
+  | 'm.file';
+
+export interface MatrixRelatesTo {
+  'm.in_reply_to'?: {
+    event_id: string;
+  };
+  rel_type?: string;
+  event_id?: string;
+}
+
+export interface MatrixMessageContent {
+  msgtype: MatrixMsgType | string;
+  body: string;
+  filename?: string;
+  format?: string;
+  formatted_body?: string;
+  url?: string;
+  info?: MatrixMediaInfo;
+  'm.relates_to'?: MatrixRelatesTo;
+}
+
+export interface MatrixEncryptedContent {
+  algorithm?: string;
+  sender_key?: string;
+  ciphertext?: string | Record<string, unknown>;
+  session_id?: string;
+  device_id?: string;
+}
+
+export interface MatrixStateEvent {
+  type: string;
+  state_key?: string;
+  sender: string;
+  event_id?: string;
+  origin_server_ts?: number;
+  content: Record<string, unknown>;
+}
+
+export interface MatrixTimelineEvent {
+  type: string;
+  event_id: string;
+  sender: string;
+  origin_server_ts: number;
+  state_key?: string;
+  content: Record<string, unknown>;
+  unsigned?: {
+    transaction_id?: string;
+    age?: number;
+    redacted_because?: unknown;
+  };
+}
+
+export interface MatrixSyncJoinedRoom {
+  summary?: {
+    'm.heroes'?: string[];
+    'm.joined_member_count'?: number;
+    'm.invited_member_count'?: number;
+  };
+  state?: {
+    events?: MatrixStateEvent[];
+  };
+  timeline?: {
+    events?: MatrixTimelineEvent[];
+    limited?: boolean;
+    prev_batch?: string;
+  };
+  ephemeral?: {
+    events?: Array<{
+      type: string;
+      content: Record<string, unknown>;
+    }>;
+  };
+  unread_notifications?: {
+    highlight_count?: number;
+    notification_count?: number;
+  };
+}
+
+export interface MatrixSyncInvitedRoom {
+  invite_state?: {
+    events?: MatrixStateEvent[];
+  };
+}
+
+export interface MatrixSyncResponse {
+  next_batch: string;
+  rooms?: {
+    join?: Record<string, MatrixSyncJoinedRoom>;
+    invite?: Record<string, MatrixSyncInvitedRoom>;
+    leave?: Record<string, unknown>;
+  };
+  account_data?: {
+    events?: Array<{
+      type: string;
+      content: Record<string, unknown>;
+    }>;
+  };
+}
+
+export interface MatrixMessagesResponse {
+  start: string;
+  end?: string;
+  chunk: MatrixTimelineEvent[];
+}
+
+export interface MatrixErrorResponse {
+  errcode?: string;
+  error?: string;
+  retry_after_ms?: number;
+}
