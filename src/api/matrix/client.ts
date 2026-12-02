@@ -468,8 +468,20 @@ export async function leaveRoom(session: MatrixSession, roomId: string): Promise
 
 export async function createRoom(
   session: MatrixSession,
-  payload: { name: string; topic?: string; isPrivate: boolean },
+  payload: { name: string; topic?: string; isPrivate: boolean; enableEncryption?: boolean },
 ): Promise<{ room_id: string }> {
+  const initialState = payload.enableEncryption
+    ? [
+        {
+          type: 'm.room.encryption',
+          state_key: '',
+          content: {
+            algorithm: 'm.megolm.v1.aes-sha2',
+          },
+        },
+      ]
+    : undefined;
+
   return matrixRequest<{ room_id: string }>(session.homeserverUrl, '/_matrix/client/v3/createRoom', {
     method: 'POST',
     accessToken: session.accessToken,
@@ -478,6 +490,7 @@ export async function createRoom(
       topic: payload.topic?.trim() || undefined,
       preset: payload.isPrivate ? 'private_chat' : 'public_chat',
       visibility: payload.isPrivate ? 'private' : 'public',
+      initial_state: initialState,
     },
   });
 }

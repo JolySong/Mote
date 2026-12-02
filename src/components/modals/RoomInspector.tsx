@@ -30,11 +30,13 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
   onClose,
   onOpenInvite,
 }) => {
-  const { session, leaveActiveRoom, updateRoomSettings, pushToast } = useChat();
+  const { session, leaveActiveRoom, updateRoomSettings, enableRoomEncryption, pushToast } = useChat();
   const { t } = useI18n();
 
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
+  const [confirmingEncrypt, setConfirmingEncrypt] = useState(false);
+  const [enablingEncrypt, setEnablingEncrypt] = useState(false);
 
   // Room settings edit state
   const [editing, setEditing] = useState(false);
@@ -53,6 +55,7 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
   useEffect(() => {
     setEditing(false);
     setConfirmingLeave(false);
+    setConfirmingEncrypt(false);
     setSettingsError(null);
   }, [room.roomId]);
 
@@ -143,6 +146,19 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
     } finally {
       setSavingSettings(false);
       setUploadProgress(null);
+    }
+  };
+
+  const handleEnableEncryption = async () => {
+    setEnablingEncrypt(true);
+    try {
+      await enableRoomEncryption(room.roomId);
+      pushToast('success', t.inspector.encryptionEnabledSuccess);
+      setConfirmingEncrypt(false);
+    } catch (err) {
+      pushToast('error', err instanceof Error ? err.message : 'Failed to enable encryption');
+    } finally {
+      setEnablingEncrypt(false);
     }
   };
 
@@ -446,7 +462,7 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
               )}
             </div>
 
-            {room.encryption.isEncrypted && (
+            {room.encryption.isEncrypted ? (
               <>
                 <div className="space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between gap-2">
@@ -479,6 +495,51 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
                   {t.inspector.keyStatusNotice}
                 </p>
               </>
+            ) : (
+              <div className="space-y-2.5 pt-0.5">
+                <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                  {t.inspector.encryptionIrreversibleHint}
+                </p>
+                {!confirmingEncrypt ? (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingEncrypt(true)}
+                    className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-200 inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{t.inspector.enableEncryption}</span>
+                  </button>
+                ) : (
+                  <div className="space-y-2 pt-1 border-t border-slate-200/80 dark:border-slate-800">
+                    <p className="text-[11px] text-amber-800 dark:text-amber-200 leading-relaxed">
+                      {t.inspector.enableEncryptionConfirm}
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={enablingEncrypt}
+                        onClick={() => setConfirmingEncrypt(false)}
+                        className="flex-1 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                      >
+                        {t.common.cancel}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={enablingEncrypt}
+                        onClick={() => void handleEnableEncryption()}
+                        className="flex-1 h-8 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-50 inline-flex items-center justify-center gap-1"
+                      >
+                        {enablingEncrypt && (
+                          <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                        )}
+                        <span>
+                          {enablingEncrypt ? t.inspector.enablingEncryption : t.common.confirm}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </section>

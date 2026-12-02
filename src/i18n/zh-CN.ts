@@ -192,6 +192,11 @@ export interface TranslationDictionary {
     encryptionSection: string;
     encryptionEnabled: string;
     encryptionDisabled: string;
+    enableEncryption: string;
+    enableEncryptionConfirm: string;
+    enablingEncryption: string;
+    encryptionEnabledSuccess: string;
+    encryptionIrreversibleHint: string;
     algorithmLabel: string;
     deviceIdLabel: string;
     keyStatusLabel: string;
@@ -214,6 +219,8 @@ export interface TranslationDictionary {
     createTopicLabel: string;
     createTopicPlaceholder: string;
     createPrivateLabel: string;
+    createEncryptLabel: string;
+    createEncryptHint: string;
     createButton: string;
     creating: string;
   };
@@ -475,6 +482,11 @@ export const zhCN: TranslationDictionary = {
     encryptionSection: '加密与设备密钥状态',
     encryptionEnabled: '已启用端到端加密',
     encryptionDisabled: '未启用端到端加密',
+    enableEncryption: '启用端到端加密',
+    enableEncryptionConfirm: '启用后将不可关闭，确定为此房间开启端到端加密吗？',
+    enablingEncryption: '正在启用…',
+    encryptionEnabledSuccess: '已为当前房间启用端到端加密',
+    encryptionIrreversibleHint: '按 Matrix 协议规范，端到端加密（m.megolm.v1.aes-sha2）开启后无法关闭。',
     algorithmLabel: '加密算法',
     deviceIdLabel: '当前设备 ID',
     keyStatusLabel: '密钥状态',
@@ -497,6 +509,8 @@ export const zhCN: TranslationDictionary = {
     createTopicLabel: '房间主题（可选）',
     createTopicPlaceholder: '简述讨论主题与公告…',
     createPrivateLabel: '设为私有房间（仅受邀成员可加入）',
+    createEncryptLabel: '启用端到端加密（m.megolm.v1.aes-sha2）',
+    createEncryptHint: '开启后无法关闭；如需在本轻量 Web 端直接明文收发消息，可保持关闭。',
     createButton: '创建房间',
     creating: '正在创建…',
   },

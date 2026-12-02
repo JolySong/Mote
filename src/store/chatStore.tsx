@@ -125,7 +125,13 @@ interface ChatContextValue {
   acceptInvite: (roomId: string) => Promise<void>;
   declineInvite: (roomId: string) => Promise<void>;
   joinRoomByIdOrAlias: (address: string) => Promise<string>;
-  createNewRoom: (payload: { name: string; topic?: string; isPrivate: boolean }) => Promise<string>;
+  createNewRoom: (payload: {
+    name: string;
+    topic?: string;
+    isPrivate: boolean;
+    enableEncryption?: boolean;
+  }) => Promise<string>;
+  enableRoomEncryption: (roomId: string) => Promise<void>;
   leaveActiveRoom: (roomId: string) => Promise<void>;
   updateMyProfile: (payload: {
     displayName?: string;
@@ -806,11 +812,41 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const createNewRoom = useCallback(
-    async (payload: { name: string; topic?: string; isPrivate: boolean }): Promise<string> => {
+    async (payload: {
+      name: string;
+      topic?: string;
+      isPrivate: boolean;
+      enableEncryption?: boolean;
+    }): Promise<string> => {
       if (!session) throw new Error('Not signed in');
       const res = await createRoom(session, payload);
       setActiveRoomId(res.room_id);
       return res.room_id;
+    },
+    [session],
+  );
+
+  const enableRoomEncryption = useCallback(
+    async (roomId: string) => {
+      if (!session) throw new Error('Not signed in');
+      await setRoomStateEvent(session, roomId, 'm.room.encryption', {
+        algorithm: 'm.megolm.v1.aes-sha2',
+      });
+      setRooms((prev) => {
+        const room = prev[roomId];
+        if (!room) return prev;
+        return {
+          ...prev,
+          [roomId]: {
+            ...room,
+            encryption: {
+              isEncrypted: true,
+              algorithm: 'm.megolm.v1.aes-sha2',
+              deviceKeyStatus: 'unverified-web-session',
+            },
+          },
+        };
+      });
     },
     [session],
   );
@@ -1009,6 +1045,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       declineInvite,
       joinRoomByIdOrAlias,
       createNewRoom,
+      enableRoomEncryption,
       leaveActiveRoom,
       updateMyProfile,
       updateRoomSettings,
@@ -1042,6 +1079,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       declineInvite,
       joinRoomByIdOrAlias,
       createNewRoom,
+      enableRoomEncryption,
       leaveActiveRoom,
       updateMyProfile,
       updateRoomSettings,

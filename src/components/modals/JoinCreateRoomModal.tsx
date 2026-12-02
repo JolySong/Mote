@@ -17,6 +17,7 @@ export const JoinCreateRoomModal: React.FC<JoinCreateRoomModalProps> = ({ open, 
   const [roomName, setRoomName] = useState('');
   const [roomTopic, setRoomTopic] = useState('');
   const [isPrivate, setIsPrivate] = useState(true);
+  const [enableEncryption, setEnableEncryption] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,11 +44,13 @@ export const JoinCreateRoomModal: React.FC<JoinCreateRoomModalProps> = ({ open, 
           name: roomName,
           topic: roomTopic,
           isPrivate,
+          enableEncryption,
         });
       }
       setJoinAddress('');
       setRoomName('');
       setRoomTopic('');
+      setEnableEncryption(false);
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operation failed');
@@ -170,15 +173,32 @@ export const JoinCreateRoomModal: React.FC<JoinCreateRoomModalProps> = ({ open, 
                 />
               </div>
 
-              <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={isPrivate}
-                  onChange={(e) => setIsPrivate(e.target.checked)}
-                  className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600"
-                />
-                <span>{t.roomModal.createPrivateLabel}</span>
-              </label>
+              <div className="space-y-2.5 pt-0.5">
+                <label className="flex items-center gap-2.5 text-xs text-slate-700 dark:text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={isPrivate}
+                    onChange={(e) => setIsPrivate(e.target.checked)}
+                    className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600"
+                  />
+                  <span>{t.roomModal.createPrivateLabel}</span>
+                </label>
+
+                <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3 space-y-1.5">
+                  <label className="flex items-center gap-2.5 text-xs font-medium text-slate-800 dark:text-slate-200 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={enableEncryption}
+                      onChange={(e) => setEnableEncryption(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-600 focus:ring-teal-600"
+                    />
+                    <span>{t.roomModal.createEncryptLabel}</span>
+                  </label>
+                  <p className="pl-6 text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                    {t.roomModal.createEncryptHint}
+                  </p>
+                </div>
+              </div>
             </div>
           )}
 
