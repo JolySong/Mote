@@ -51,7 +51,7 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
           <div className="min-w-0 flex items-center gap-1.5">
             {room.encryption.isEncrypted && (
               <Lock
-                className="h-3.5 w-3.5 text-slate-400 dark:text-slate-500 shrink-0"
+                className="h-3.5 w-3.5 text-teal-600/80 dark:text-teal-400/80 shrink-0"
                 aria-label={t.chat.encryptedRoom}
               />
             )}

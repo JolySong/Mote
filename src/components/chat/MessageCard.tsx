@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   Check,
@@ -40,6 +41,45 @@ export const MessageCard: React.FC<MessageCardProps> = ({
   const { session } = useChat();
   const { locale, t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedText: string;
+  } | null>(null);
+
+  const canContextMenu = message.status === 'sent' && message.type !== 'redacted';
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const closeMenu = () => setContextMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu();
+    };
+    window.addEventListener('click', closeMenu);
+    window.addEventListener('resize', closeMenu);
+    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('cw:close-message-menus', closeMenu);
+    return () => {
+      window.removeEventListener('click', closeMenu);
+      window.removeEventListener('resize', closeMenu);
+      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('cw:close-message-menus', closeMenu);
+    };
+  }, [contextMenu]);
+
+  const handleCardContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!canContextMenu) return;
+    e.preventDefault();
+    window.dispatchEvent(new CustomEvent('cw:close-message-menus'));
+    const selectedText = window.getSelection()?.toString().trim() || '';
+    const menuWidth = 168;
+    const menuHeight = message.body && message.type === 'message' ? 92 : 50;
+    const clampedX = Math.max(8, Math.min(e.clientX, window.innerWidth - menuWidth - 8));
+    const clampedY = Math.max(8, Math.min(e.clientY, window.innerHeight - menuHeight - 8));
+    setContextMenu({ x: clampedX, y: clampedY, selectedText });
+  };
 
   const member = room.members[message.senderId];
   const senderName = member?.displayName || formatMatrixLocalpart(message.senderId);
@@ -71,10 +111,11 @@ export const MessageCard: React.FC<MessageCardProps> = ({
   const showInlineMeta =
     isGroupedWithPrev || message.status === 'sending' || message.status === 'uploading';
 
-  const handleCopyText = async () => {
-    if (!message.body) return;
+  const handleCopyText = async (overrideText?: string) => {
+    const textToCopy = overrideText || message.body;
+    if (!textToCopy) return;
     try {
-      await navigator.clipboard.writeText(message.body);
+      await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -197,6 +238,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
           }`}
         >
           <div
+            onContextMenu={handleCardContextMenu}
             className={`rounded-2xl border transition-colors ${
               isStandaloneImage ? 'p-1.5' : 'px-4 py-3'
             } ${
@@ -329,6 +371,47 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
         {renderReadReceipts()}
       </div>
+
+      {contextMenu &&
+        createPortal(
+          <div
+            role="menu"
+            style={{ left: contextMenu.x, top: contextMenu.y }}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            className="fixed z-[100] min-w-[160px] rounded-2xl bg-white/95 dark:bg-[#161E29]/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6)] p-1.5"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setContextMenu(null);
+                onReply(message);
+              }}
+              className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-teal-600/12 dark:hover:bg-teal-400/15 hover:text-teal-800 dark:hover:text-teal-200 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+            >
+              <CornerUpLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{t.chat.quoteReplyAction}</span>
+            </button>
+
+            {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const textToCopy = contextMenu.selectedText || message.body;
+                  setContextMenu(null);
+                  void handleCopyText(textToCopy);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              >
+                <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.common.copy}</span>
+              </button>
+            )}
+          </div>,
+          document.body,
+        )}
     </article>
   );
 };

@@ -1,5 +1,12 @@
-import type { MatrixMediaInfo, MatrixMsgType, MatrixSession, PendingAttachment } from '../../types';
+import type {
+  MatrixEncryptedFile,
+  MatrixMediaInfo,
+  MatrixMsgType,
+  MatrixSession,
+  PendingAttachment,
+} from '../../types';
 import { MatrixApiError } from './client';
+import { decryptMediaAttachmentBytes } from './crypto';
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_ATTACHMENTS_PER_SEND = 6;
@@ -230,6 +237,97 @@ export async function resolveAuthenticatedMediaUrl(
     }
 
     const objectUrl = URL.createObjectURL(blob);
+    if (mediaObjectUrlCache.size >= MAX_MEDIA_CACHE) {
+      const oldestKey = mediaObjectUrlCache.keys().next().value;
+      if (oldestKey) {
+        const oldestUrl = mediaObjectUrlCache.get(oldestKey);
+        if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+        mediaObjectUrlCache.delete(oldestKey);
+      }
+    }
+    mediaObjectUrlCache.set(cacheKey, objectUrl);
+    return objectUrl;
+  })();
+
+  inFlightMedia.set(cacheKey, task);
+  try {
+    return await task;
+  } finally {
+    inFlightMedia.delete(cacheKey);
+  }
+}
+
+/**
+ * Downloads an encrypted Matrix attachment (`content.file`), decrypts it with
+ * @matrix-org/matrix-sdk-crypto-wasm (AES-256-CTR + SHA-256 integrity check),
+ * and caches the resulting plaintext Blob ObjectURL.
+ */
+export async function resolveEncryptedMediaUrl(
+  session: MatrixSession,
+  encryptedFile: MatrixEncryptedFile,
+  mimeType?: string,
+): Promise<string> {
+  const parsed = parseMxcUrl(encryptedFile.url);
+  if (!parsed) {
+    throw new Error('Invalid encrypted MXC URI');
+  }
+
+  const hashPart = encryptedFile.hashes?.sha256 || encryptedFile.iv;
+  const cacheKey = `${session.homeserverUrl}|enc|${encryptedFile.url}|${hashPart}|${mimeType || ''}`;
+
+  const cached = mediaObjectUrlCache.get(cacheKey);
+  if (cached) {
+    mediaObjectUrlCache.delete(cacheKey);
+    mediaObjectUrlCache.set(cacheKey, cached);
+    return cached;
+  }
+
+  const pending = inFlightMedia.get(cacheKey);
+  if (pending) return pending;
+
+  const task = (async () => {
+    const base = session.homeserverUrl.replace(/\/+$/, '');
+    const serverEnc = encodeURIComponent(parsed.serverName);
+    const mediaEnc = encodeURIComponent(parsed.mediaId);
+
+    const candidateUrls = session.supportsAuthenticatedMedia
+      ? [
+          `${base}/_matrix/client/v1/media/download/${serverEnc}/${mediaEnc}`,
+          `${base}/_matrix/media/v3/download/${serverEnc}/${mediaEnc}`,
+        ]
+      : [
+          `${base}/_matrix/media/v3/download/${serverEnc}/${mediaEnc}`,
+          `${base}/_matrix/client/v1/media/download/${serverEnc}/${mediaEnc}`,
+        ];
+
+    let cipherBytes: Uint8Array | null = null;
+    let lastError: Error | null = null;
+
+    for (const url of candidateUrls) {
+      try {
+        const res = await fetch(url, {
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+        });
+        if (res.ok) {
+          cipherBytes = new Uint8Array(await res.arrayBuffer());
+          break;
+        }
+        lastError = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error('Encrypted media fetch failed');
+      }
+    }
+
+    if (!cipherBytes) {
+      throw lastError || new Error('Encrypted media download failed');
+    }
+
+    const plainBytes = await decryptMediaAttachmentBytes(cipherBytes, encryptedFile);
+    const ownedBuffer = new Uint8Array(plainBytes.byteLength);
+    ownedBuffer.set(plainBytes);
+    const blob = new Blob([ownedBuffer], { type: mimeType || 'application/octet-stream' });
+    const objectUrl = URL.createObjectURL(blob);
+
     if (mediaObjectUrlCache.size >= MAX_MEDIA_CACHE) {
       const oldestKey = mediaObjectUrlCache.keys().next().value;
       if (oldestKey) {

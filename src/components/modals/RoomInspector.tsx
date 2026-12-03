@@ -8,6 +8,7 @@ import {
   LogOut,
   Settings,
   ShieldAlert,
+  ShieldCheck,
   Trash2,
   UserPlus,
   X,
@@ -15,7 +16,7 @@ import {
 import type { ChatRoom, RoomJoinRule } from '../../types';
 import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
-import { resolvePersonalAssistantName } from '../../api/matrix';
+import { formatKeyFingerprint, resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
@@ -33,8 +34,18 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
   onClose,
   onOpenInvite,
 }) => {
-  const { session, leaveActiveRoom, updateRoomSettings, enableRoomEncryption, pushToast } = useChat();
+  const {
+    session,
+    cryptoStatus,
+    leaveActiveRoom,
+    updateRoomSettings,
+    enableRoomEncryption,
+    pushToast,
+  } = useChat();
   const { t } = useI18n();
+  const isCryptoReady = cryptoStatus.state === 'ready';
+  const isCryptoInit = cryptoStatus.state === 'initializing' || cryptoStatus.state === 'idle';
+  const fingerprint = formatKeyFingerprint(cryptoStatus.ed25519Key);
 
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [leaving, setLeaving] = useState(false);
@@ -453,14 +464,22 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
           <div
             className={`rounded-xl border p-3.5 space-y-2.5 text-xs ${
               room.encryption.isEncrypted
-                ? 'border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30'
+                ? isCryptoReady
+                  ? 'border-teal-300/70 dark:border-teal-700/60 bg-teal-50/70 dark:bg-teal-950/30'
+                  : 'border-amber-300/70 dark:border-amber-700/60 bg-amber-50/70 dark:bg-amber-950/30'
                 : 'border-slate-200/90 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50'
             }`}
           >
             <div className="flex items-center gap-2 font-semibold text-slate-900 dark:text-slate-100">
               {room.encryption.isEncrypted ? (
                 <>
-                  <Lock className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <Lock
+                    className={`h-4 w-4 shrink-0 ${
+                      isCryptoReady
+                        ? 'text-teal-600 dark:text-teal-400'
+                        : 'text-amber-600 dark:text-amber-400'
+                    }`}
+                  />
                   <span>{t.inspector.encryptionEnabled}</span>
                 </>
               ) : (
@@ -490,17 +509,45 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
                       {session?.deviceId || 'WEB'}
                     </span>
                   </div>
+                  {fingerprint && (
+                    <div className="pt-0.5">
+                      <div className="text-slate-500 dark:text-slate-400">
+                        {t.inspector.keyFingerprintLabel}
+                      </div>
+                      <div className="mt-0.5 font-mono text-[10.5px] leading-relaxed text-slate-700 dark:text-slate-200 break-all">
+                        {fingerprint}
+                      </div>
+                    </div>
+                  )}
                   <div className="pt-1">
                     <div className="text-slate-500 dark:text-slate-400">
                       {t.inspector.keyStatusLabel}
                     </div>
-                    <div className="mt-0.5 flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200">
-                      <ShieldAlert className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
-                      <span>{t.inspector.keyStatusWebFallback}</span>
-                    </div>
+                    {isCryptoReady ? (
+                      <div className="mt-0.5 flex items-start gap-1.5 font-medium text-teal-800 dark:text-teal-200">
+                        <ShieldCheck className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>{t.inspector.keyStatusReady}</span>
+                      </div>
+                    ) : isCryptoInit ? (
+                      <div className="mt-0.5 flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200">
+                        <Loader2 className="h-3.5 w-3.5 mt-0.5 shrink-0 animate-spin" aria-hidden="true" />
+                        <span>{t.inspector.keyStatusInitializing}</span>
+                      </div>
+                    ) : (
+                      <div className="mt-0.5 flex items-start gap-1.5 font-medium text-amber-900 dark:text-amber-200">
+                        <ShieldAlert className="h-3.5 w-3.5 mt-0.5 shrink-0" aria-hidden="true" />
+                        <span>{cryptoStatus.errorMessage || t.inspector.keyStatusError}</span>
+                      </div>
+                    )}
                   </div>
                 </div>
-                <p className="text-[11px] leading-relaxed text-amber-900/85 dark:text-amber-200/80">
+                <p
+                  className={`text-[11px] leading-relaxed ${
+                    isCryptoReady
+                      ? 'text-teal-900/80 dark:text-teal-200/80'
+                      : 'text-amber-900/85 dark:text-amber-200/80'
+                  }`}
+                >
                   {t.inspector.keyStatusNotice}
                 </p>
               </>

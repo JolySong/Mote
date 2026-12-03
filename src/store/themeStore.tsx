@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { AccentConfig, AccentPresetId, ResolvedTheme, ThemeMode } from '../types';
-import { getBrandFaviconDataUri } from '../components/common/BrandIcon';
+import { getBrandFaviconPngDataUri } from '../components/common/BrandIcon';
 import {
   DEFAULT_ACCENT_CONFIG,
   type GeneratedAccentPalette,
@@ -134,16 +134,34 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
 
-    // Sync browser tab favicon with current theme and accent color
-    const faviconUri = getBrandFaviconDataUri(resolvedTheme, accentPalette);
+    // Sync full-bleed opaque PNG favicon & apple-touch-icon (prevents Safari black frame)
+    const pngIcon128 = getBrandFaviconPngDataUri(resolvedTheme, accentPalette, 128);
+    const isPng = pngIcon128.startsWith('data:image/png');
+
     let iconLink = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
     if (!iconLink) {
       iconLink = document.createElement('link');
       iconLink.rel = 'icon';
       document.head.appendChild(iconLink);
     }
-    iconLink.type = 'image/svg+xml';
-    iconLink.href = faviconUri;
+    iconLink.type = isPng ? 'image/png' : 'image/svg+xml';
+    iconLink.href = pngIcon128;
+
+    let appleTouchLink = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+    if (!appleTouchLink) {
+      appleTouchLink = document.createElement('link');
+      appleTouchLink.rel = 'apple-touch-icon';
+      document.head.appendChild(appleTouchLink);
+    }
+    appleTouchLink.href = getBrandFaviconPngDataUri(resolvedTheme, accentPalette, 180);
+
+    let themeColorMeta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (!themeColorMeta) {
+      themeColorMeta = document.createElement('meta');
+      themeColorMeta.name = 'theme-color';
+      document.head.appendChild(themeColorMeta);
+    }
+    themeColorMeta.content = resolvedTheme === 'dark' ? '#090C10' : '#FBFBFD';
   }, [resolvedTheme, accentPalette]);
 
   const value = useMemo<ThemeContextValue>(

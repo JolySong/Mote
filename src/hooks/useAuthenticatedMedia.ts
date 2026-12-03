@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
-import type { MatrixSession } from '../types';
-import { resolveAuthenticatedMediaUrl } from '../api/matrix';
+import type { MatrixEncryptedFile, MatrixSession } from '../types';
+import { resolveAuthenticatedMediaUrl, resolveEncryptedMediaUrl } from '../api/matrix';
 
 interface UseAuthenticatedMediaOptions {
   thumbnail?: { width: number; height: number; method?: 'crop' | 'scale' };
   fallbackUrl?: string;
+  encryptedFile?: MatrixEncryptedFile;
+  mimeType?: string;
 }
 
 export function useAuthenticatedMedia(
@@ -12,8 +14,12 @@ export function useAuthenticatedMedia(
   mxcUrl?: string,
   options?: UseAuthenticatedMediaOptions,
 ) {
+  const encryptedFile = options?.encryptedFile;
+  const mimeType = options?.mimeType;
+  const effectiveMxc = encryptedFile?.url || mxcUrl;
+
   const [url, setUrl] = useState<string | null>(options?.fallbackUrl || null);
-  const [loading, setLoading] = useState<boolean>(Boolean(mxcUrl && !options?.fallbackUrl));
+  const [loading, setLoading] = useState<boolean>(Boolean(effectiveMxc && !options?.fallbackUrl));
   const [error, setError] = useState<boolean>(false);
 
   const thumbW = options?.thumbnail?.width;
@@ -21,14 +27,14 @@ export function useAuthenticatedMedia(
   const thumbMethod = options?.thumbnail?.method;
 
   useEffect(() => {
-    if (options?.fallbackUrl && !mxcUrl) {
+    if (options?.fallbackUrl && !effectiveMxc) {
       setUrl(options.fallbackUrl);
       setLoading(false);
       setError(false);
       return;
     }
 
-    if (!session || !mxcUrl) {
+    if (!session || !effectiveMxc) {
       setUrl(options?.fallbackUrl || null);
       setLoading(false);
       return;
@@ -41,7 +47,11 @@ export function useAuthenticatedMedia(
     const thumbOpts =
       thumbW && thumbH ? { width: thumbW, height: thumbH, method: thumbMethod } : undefined;
 
-    resolveAuthenticatedMediaUrl(session, mxcUrl, thumbOpts)
+    const resolver = encryptedFile
+      ? resolveEncryptedMediaUrl(session, encryptedFile, mimeType)
+      : resolveAuthenticatedMediaUrl(session, effectiveMxc, thumbOpts);
+
+    resolver
       .then((resolved) => {
         if (!cancelled) {
           setUrl(resolved);
@@ -58,7 +68,7 @@ export function useAuthenticatedMedia(
     return () => {
       cancelled = true;
     };
-  }, [session, mxcUrl, options?.fallbackUrl, thumbW, thumbH, thumbMethod]);
+  }, [session, effectiveMxc, encryptedFile, mimeType, options?.fallbackUrl, thumbW, thumbH, thumbMethod]);
 
   return { url, loading, error };
 }

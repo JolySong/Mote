@@ -8,10 +8,14 @@ import type {
   MatrixSyncJoinedRoom,
   MatrixSyncResponse,
   MatrixTimelineEvent,
+  RoomEncryptionState,
   RoomMember,
   SyncStatus,
 } from '../../types';
 import { MatrixApiError, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, syncOnce } from './client';
+import type { DecryptEventResult } from './crypto';
+
+export type DecryptedEventLookup = Map<string, DecryptEventResult>;
 
 export function formatMatrixLocalpart(userId: string): string {
   if (!userId.startsWith('@')) return userId;
@@ -54,6 +58,7 @@ export function stripReplyFallback(body: string, hasReply: boolean): string {
 export function timelineEventToChatMessage(
   roomId: string,
   ev: MatrixTimelineEvent,
+  decryptedEvents?: DecryptedEventLookup,
 ): ChatMessage | null {
   if (ev.unsigned?.redacted_because) {
     return {
@@ -69,29 +74,54 @@ export function timelineEventToChatMessage(
     };
   }
 
+  let effectiveEvent = ev;
+  let isEncryptedOrigin = false;
+  let encryptionMeta:
+    | {
+        algorithm?: string;
+        sessionId?: string;
+        deviceId?: string;
+      }
+    | undefined;
+
   if (ev.type === 'm.room.encrypted') {
     const enc = ev.content as MatrixEncryptedContent;
-    return {
-      id: ev.event_id,
-      txnId: ev.unsigned?.transaction_id,
-      roomId,
-      senderId: ev.sender,
-      timestamp: ev.origin_server_ts || Date.now(),
-      type: 'encrypted',
-      msgtype: 'm.room.encrypted',
-      body: '',
-      encryptionAlgorithm: enc.algorithm || 'm.megolm.v1.aes-sha2',
-      encryptionSessionId: enc.session_id,
-      encryptionDeviceId: enc.device_id,
-      status: 'sent',
+    encryptionMeta = {
+      algorithm: enc.algorithm || 'm.megolm.v1.aes-sha2',
+      sessionId: enc.session_id,
+      deviceId: enc.device_id,
     };
+
+    const decrypted = decryptedEvents?.get(ev.event_id);
+    if (decrypted && decrypted.ok) {
+      effectiveEvent = decrypted.decryptedEvent;
+      isEncryptedOrigin = true;
+    } else {
+      return {
+        id: ev.event_id,
+        txnId: ev.unsigned?.transaction_id,
+        roomId,
+        senderId: ev.sender,
+        timestamp: ev.origin_server_ts || Date.now(),
+        type: 'encrypted',
+        msgtype: 'm.room.encrypted',
+        body: '',
+        isEncryptedOrigin: true,
+        rawEncryptedEvent: ev,
+        decryptionError: decrypted && !decrypted.ok ? decrypted.error : undefined,
+        encryptionAlgorithm: encryptionMeta.algorithm,
+        encryptionSessionId: encryptionMeta.sessionId,
+        encryptionDeviceId: encryptionMeta.deviceId,
+        status: 'sent',
+      };
+    }
   }
 
-  if (ev.type !== 'm.room.message') {
+  if (effectiveEvent.type !== 'm.room.message') {
     return null;
   }
 
-  const content = ev.content as unknown as MatrixMessageContent;
+  const content = effectiveEvent.content as unknown as MatrixMessageContent;
   const replyToEventId = content['m.relates_to']?.['m.in_reply_to']?.event_id;
   const rawBody = typeof content.body === 'string' ? content.body : '';
   const body = stripReplyFallback(rawBody, Boolean(replyToEventId));
@@ -109,18 +139,28 @@ export function timelineEventToChatMessage(
         }
       : undefined;
 
+  const encryptedFile =
+    content.file && typeof content.file.url === 'string' ? content.file : undefined;
+  const resolvedMxcUrl =
+    typeof content.url === 'string' ? content.url : encryptedFile?.url;
+
   return {
     id: ev.event_id,
-    txnId: ev.unsigned?.transaction_id,
+    txnId: ev.unsigned?.transaction_id || effectiveEvent.unsigned?.transaction_id,
     roomId,
     senderId: ev.sender,
-    timestamp: ev.origin_server_ts || Date.now(),
+    timestamp: ev.origin_server_ts || effectiveEvent.origin_server_ts || Date.now(),
     type: content.msgtype === 'm.notice' ? 'notice' : 'message',
     msgtype: content.msgtype || 'm.text',
     body,
     filename: typeof content.filename === 'string' ? content.filename : undefined,
-    mxcUrl: typeof content.url === 'string' ? content.url : undefined,
+    mxcUrl: resolvedMxcUrl,
+    encryptedFile,
     mediaInfo: content.info,
+    isEncryptedOrigin,
+    encryptionAlgorithm: encryptionMeta?.algorithm,
+    encryptionSessionId: encryptionMeta?.sessionId,
+    encryptionDeviceId: encryptionMeta?.deviceId,
     replyToEventId,
     mentions,
     status: 'sent',
@@ -150,7 +190,11 @@ function createEmptyRoom(roomId: string, membership: 'join' | 'invite'): ChatRoo
   };
 }
 
-function applyStateEvent(room: ChatRoom, ev: MatrixStateEvent): void {
+function applyStateEvent(
+  room: ChatRoom,
+  ev: MatrixStateEvent,
+  deviceKeyStatus: RoomEncryptionState['deviceKeyStatus'] = 'ready',
+): void {
   const content = ev.content || {};
   switch (ev.type) {
     case 'm.room.name': {
@@ -190,7 +234,7 @@ function applyStateEvent(room: ChatRoom, ev: MatrixStateEvent): void {
           typeof content.rotation_period_ms === 'number'
             ? content.rotation_period_ms
             : undefined,
-        deviceKeyStatus: 'unverified-web-session',
+        deviceKeyStatus: deviceKeyStatus === 'not-encrypted' ? 'ready' : deviceKeyStatus,
       };
       break;
     }
@@ -300,6 +344,8 @@ export function mergeSyncIntoRooms(
   sync: MatrixSyncResponse,
   selfUserId: string,
   directRoomIds: Set<string>,
+  decryptedEvents?: DecryptedEventLookup,
+  deviceKeyStatus: RoomEncryptionState['deviceKeyStatus'] = 'ready',
 ): Record<string, ChatRoom> {
   const nextRooms: Record<string, ChatRoom> = { ...prevRooms };
 
@@ -318,7 +364,7 @@ export function mergeSyncIntoRooms(
         : createEmptyRoom(roomId, 'invite');
       base.membership = 'invite';
       for (const ev of invited.invite_state?.events || []) {
-        applyStateEvent(base, ev);
+        applyStateEvent(base, ev, deviceKeyStatus);
         if (ev.type === 'm.room.member' && ev.state_key === selfUserId) {
           base.inviterId = ev.sender;
         }
@@ -347,7 +393,7 @@ export function mergeSyncIntoRooms(
 
       // Apply state events
       for (const ev of joined.state?.events || []) {
-        applyStateEvent(room, ev);
+        applyStateEvent(room, ev, deviceKeyStatus);
       }
 
       // Apply timeline events (both state and messages)
@@ -355,13 +401,13 @@ export function mergeSyncIntoRooms(
       const redactedIds = new Set<string>();
       for (const ev of joined.timeline?.events || []) {
         if (ev.state_key !== undefined) {
-          applyStateEvent(room, ev as unknown as MatrixStateEvent);
+          applyStateEvent(room, ev as unknown as MatrixStateEvent, deviceKeyStatus);
         }
         if (ev.type === 'm.room.redaction') {
           const targetId = (ev as unknown as { redacts?: string }).redacts;
           if (targetId) redactedIds.add(targetId);
         }
-        const msg = timelineEventToChatMessage(roomId, ev);
+        const msg = timelineEventToChatMessage(roomId, ev, decryptedEvents);
         if (msg) {
           incomingMessages.push(msg);
         }
@@ -471,7 +517,7 @@ function applyEphemeralEvents(
 
 export interface SyncLoopCallbacks {
   onStatusChange: (status: SyncStatus, errorMessage?: string) => void;
-  onSyncData: (response: MatrixSyncResponse) => void;
+  onSyncData: (response: MatrixSyncResponse) => Promise<void> | void;
   onAuthExpired: () => void;
 }
 
@@ -529,7 +575,8 @@ export class MatrixSyncLoop {
         if (!this.running) return;
         this.since = res.next_batch;
         this.backoffMs = 1500;
-        this.callbacks.onSyncData(res);
+        await this.callbacks.onSyncData(res);
+        if (!this.running) return;
         this.callbacks.onStatusChange('connected');
       } catch (err) {
         if (!this.running) return;

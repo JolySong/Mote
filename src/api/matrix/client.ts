@@ -76,6 +76,52 @@ export async function matrixRequest<T>(
   return (await response.json()) as T;
 }
 
+/**
+ * Sends a Matrix HTTP request with an already JSON-serialized body string
+ * (such as payloads produced by @matrix-org/matrix-sdk-crypto-wasm) and
+ * returns the raw JSON response text for OlmMachine.markRequestAsSent().
+ */
+export async function rawMatrixRequest(
+  session: MatrixSession,
+  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  rawJsonBody?: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${session.accessToken}`,
+  };
+  if (rawJsonBody !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+
+  const response = await fetch(`${session.homeserverUrl.replace(/\/+$/, '')}${path}`, {
+    method,
+    headers,
+    body: rawJsonBody,
+    signal,
+  });
+
+  const text = await response.text();
+  if (!response.ok) {
+    let errData: MatrixErrorResponse | null = null;
+    try {
+      errData = JSON.parse(text) as MatrixErrorResponse;
+    } catch {
+      // Non-JSON response
+    }
+    throw new MatrixApiError(
+      errData?.error || `Matrix API error (HTTP ${response.status})`,
+      response.status,
+      errData?.errcode,
+      errData?.retry_after_ms,
+    );
+  }
+
+  return text || '{}';
+}
+
 export async function loginWithPassword(
   baseUrl: string,
   username: string,
@@ -368,21 +414,54 @@ export async function syncOnce(
   );
 }
 
-export async function sendRoomMessage(
+export async function sendRoomEvent(
   session: MatrixSession,
   roomId: string,
+  eventType: string,
   txnId: string,
-  content: MatrixMessageContent,
+  content: Record<string, unknown>,
 ): Promise<{ event_id: string }> {
   return matrixRequest<{ event_id: string }>(
     session.homeserverUrl,
-    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${encodeURIComponent(txnId)}`,
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/${encodeURIComponent(eventType)}/${encodeURIComponent(txnId)}`,
     {
       method: 'PUT',
       accessToken: session.accessToken,
       body: content,
     },
   );
+}
+
+export async function sendRoomMessage(
+  session: MatrixSession,
+  roomId: string,
+  txnId: string,
+  content: MatrixMessageContent,
+): Promise<{ event_id: string }> {
+  return sendRoomEvent(
+    session,
+    roomId,
+    'm.room.message',
+    txnId,
+    content as unknown as Record<string, unknown>,
+  );
+}
+
+export async function fetchJoinedMembers(
+  session: MatrixSession,
+  roomId: string,
+): Promise<Record<string, { display_name?: string | null; avatar_url?: string | null }>> {
+  const res = await matrixRequest<{
+    joined?: Record<string, { display_name?: string | null; avatar_url?: string | null }>;
+  }>(
+    session.homeserverUrl,
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/joined_members`,
+    {
+      method: 'GET',
+      accessToken: session.accessToken,
+    },
+  );
+  return res.joined || {};
 }
 
 export async function sendTypingNotification(

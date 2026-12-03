@@ -97,6 +97,14 @@ export interface MatrixMentions {
   room?: boolean;
 }
 
+export interface MatrixEncryptedFile {
+  url: string;
+  key: Record<string, unknown>;
+  iv: string;
+  hashes: Record<string, string>;
+  v: string;
+}
+
 export interface MatrixMessageContent {
   msgtype: MatrixMsgType | string;
   body: string;
@@ -104,6 +112,7 @@ export interface MatrixMessageContent {
   format?: string;
   formatted_body?: string;
   url?: string;
+  file?: MatrixEncryptedFile;
   info?: MatrixMediaInfo;
   'm.relates_to'?: MatrixRelatesTo;
   'm.mentions'?: MatrixMentions;
@@ -185,6 +194,15 @@ export interface MatrixSyncResponse {
       content: Record<string, unknown>;
     }>;
   };
+  to_device?: {
+    events?: Array<Record<string, unknown>>;
+  };
+  device_lists?: {
+    changed?: string[];
+    left?: string[];
+  };
+  device_one_time_keys_count?: Record<string, number>;
+  device_unused_fallback_key_types?: string[];
 }
 
 export interface MatrixMessagesResponse {

@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronLeft, Info, Lock, LockOpen, NotebookPen, UserPlus } from 'lucide-react';
 import type { ChatRoom } from '../../types';
+import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
@@ -22,7 +23,9 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   onOpenInvite,
   onBackMobile,
 }) => {
+  const { cryptoStatus } = useChat();
   const { t } = useI18n();
+  const cryptoReady = cryptoStatus.state === 'ready';
   const displayName = isPersonalNotes
     ? resolvePersonalAssistantName(room.name, t.assistant.name)
     : room.name || room.canonicalAlias || t.common.unnamedRoom;
@@ -66,8 +69,23 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
               <span className="inline-flex items-center gap-1 whitespace-nowrap">
                 {room.encryption.isEncrypted ? (
                   <>
-                    <Lock className="h-3 w-3 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
-                    <span className="text-amber-700 dark:text-amber-300">{t.chat.encryptedRoom}</span>
+                    <Lock
+                      className={`h-3 w-3 shrink-0 ${
+                        cryptoReady
+                          ? 'text-teal-600 dark:text-teal-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                      aria-hidden="true"
+                    />
+                    <span
+                      className={
+                        cryptoReady
+                          ? 'text-teal-700 dark:text-teal-300'
+                          : 'text-amber-700 dark:text-amber-300'
+                      }
+                    >
+                      {t.chat.encryptedRoom}
+                    </span>
                   </>
                 ) : (
                   <>

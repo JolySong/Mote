@@ -33,6 +33,8 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
     isEncrypted ? undefined : message.mxcUrl,
     {
       fallbackUrl: message.localPreviewUrl,
+      encryptedFile: isEncrypted ? undefined : message.encryptedFile,
+      mimeType: message.mediaInfo?.mimetype,
     },
   );
 

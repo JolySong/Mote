@@ -12,11 +12,13 @@ const FALLBACK_PALETTE = buildAccentPalette(DEFAULT_ACCENT_CONFIG.customHex);
 /**
  * Generates a theme-adaptive and accent-adaptive SVG string of the
  * "Micro-Dust Light-Point" (微尘·光点) instant messaging emblem.
+ * Set fullBleed=true for browser favicons so Safari's icon mask never composites transparent corners onto black.
  */
 export function buildBrandIconSvg(
   theme: ResolvedTheme,
   palette: GeneratedAccentPalette = FALLBACK_PALETTE,
   idPrefix = 'mote',
+  fullBleed = false,
 ): string {
   const isDark = theme === 'dark';
   const s = palette.shades;
@@ -34,9 +36,13 @@ export function buildBrandIconSvg(
   const dustSecondary = isDark ? palette.secondaryDotDark : palette.secondaryDotLight;
   const tailStroke = isDark ? s['300'] : s['500'];
 
+  const bgRect = fullBleed
+    ? `<rect x="0" y="0" width="64" height="64" fill="url(#${idPrefix}-bg)"/>`
+    : `<rect x="2" y="2" width="60" height="60" rx="16" fill="url(#${idPrefix}-bg)" stroke="${borderStroke}" stroke-width="1.5"/>`;
+
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
   <defs>
-    <linearGradient id="${idPrefix}-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+    <linearGradient id="${idPrefix}-bg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="${bgStart}"/>
       <stop offset="100%" stop-color="${bgEnd}"/>
     </linearGradient>
@@ -56,7 +62,7 @@ export function buildBrandIconSvg(
       <stop offset="100%" stop-color="${dustSecondary}" stop-opacity="0.1"/>
     </linearGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#${idPrefix}-bg)" stroke="${borderStroke}" stroke-width="1.5"/>
+  ${bgRect}
   <circle cx="32" cy="31" r="24" fill="url(#${idPrefix}-glow)"/>
   <path d="M15 41C19 26 30 17 47 19" stroke="url(#${idPrefix}-arc)" stroke-width="1.5" stroke-linecap="round"/>
   <path d="M19 45C28 49 41 44 48 33" stroke="url(#${idPrefix}-arc)" stroke-width="1.25" stroke-linecap="round" opacity="0.75"/>
@@ -76,8 +82,137 @@ export function getBrandFaviconDataUri(
   theme: ResolvedTheme,
   palette: GeneratedAccentPalette = FALLBACK_PALETTE,
 ): string {
-  const svg = buildBrandIconSvg(theme, palette, `fav-${theme}`);
+  const svg = buildBrandIconSvg(theme, palette, `fav-${theme}`, true);
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+}
+
+function hexWithAlpha(hex: string, alpha: number): string {
+  const cleaned = hex.replace('#', '');
+  if (cleaned.length !== 6) return hex;
+  const r = parseInt(cleaned.slice(0, 2), 16);
+  const g = parseInt(cleaned.slice(2, 4), 16);
+  const b = parseInt(cleaned.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+/**
+ * Renders a 100% opaque full-bleed PNG favicon via Canvas so Safari never composites
+ * transparent rounded corners or SVG data-URI gradients onto a black frame.
+ */
+export function getBrandFaviconPngDataUri(
+  theme: ResolvedTheme,
+  palette: GeneratedAccentPalette = FALLBACK_PALETTE,
+  size = 128,
+): string {
+  if (typeof document === 'undefined') {
+    return getBrandFaviconDataUri(theme, palette);
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return getBrandFaviconDataUri(theme, palette);
+  }
+
+  const isDark = theme === 'dark';
+  const s = palette.shades;
+  const bgStart = isDark ? '#0B141C' : s['50'];
+  const bgEnd = isDark ? s['950'] : s['100'];
+  const glowColor = isDark ? s['400'] : s['500'];
+  const orbitStroke = isDark ? s['300'] : s['700'];
+  const coreOuter = isDark ? s['300'] : s['700'];
+  const coreMid = isDark ? s['100'] : s['400'];
+  const coreInner = isDark ? '#FFFFFF' : s['50'];
+  const dustPrimary = isDark ? s['200'] : s['600'];
+  const dustSecondary = isDark ? palette.secondaryDotDark : palette.secondaryDotLight;
+
+  ctx.save();
+  ctx.scale(size / 64, size / 64);
+
+  // Full-bleed opaque square background (Safari applies its own rounded mask natively)
+  const bgGrad = ctx.createLinearGradient(0, 0, 64, 64);
+  bgGrad.addColorStop(0, bgStart);
+  bgGrad.addColorStop(1, bgEnd);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, 64, 64);
+
+  // Soft ambient glow
+  const glowGrad = ctx.createRadialGradient(32, 31, 0, 32, 31, 24);
+  glowGrad.addColorStop(0, hexWithAlpha(glowColor, isDark ? 0.42 : 0.28));
+  glowGrad.addColorStop(0.6, hexWithAlpha(glowColor, 0.08));
+  glowGrad.addColorStop(1, hexWithAlpha(glowColor, 0));
+  ctx.fillStyle = glowGrad;
+  ctx.beginPath();
+  ctx.arc(32, 31, 24, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Orbital arcs
+  const arcGrad = ctx.createLinearGradient(14, 46, 50, 18);
+  arcGrad.addColorStop(0, hexWithAlpha(orbitStroke, 0.08));
+  arcGrad.addColorStop(0.5, hexWithAlpha(orbitStroke, isDark ? 0.48 : 0.38));
+  arcGrad.addColorStop(1, hexWithAlpha(dustSecondary, 0.12));
+
+  ctx.strokeStyle = arcGrad;
+  ctx.lineCap = 'round';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.moveTo(15, 41);
+  ctx.bezierCurveTo(19, 26, 30, 17, 47, 19);
+  ctx.stroke();
+
+  ctx.globalAlpha = 0.78;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.moveTo(19, 45);
+  ctx.bezierCurveTo(28, 49, 41, 44, 48, 33);
+  ctx.stroke();
+  ctx.globalAlpha = 1;
+
+  // Inner orbital ring
+  ctx.strokeStyle = hexWithAlpha(orbitStroke, isDark ? 0.3 : 0.26);
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(32, 31, 11.2, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Luminous core
+  const coreGrad = ctx.createRadialGradient(30.4, 29.4, 0.6, 32, 31, 7.2);
+  coreGrad.addColorStop(0, coreInner);
+  coreGrad.addColorStop(0.52, coreMid);
+  coreGrad.addColorStop(1, coreOuter);
+  ctx.fillStyle = coreGrad;
+  ctx.beginPath();
+  ctx.arc(32, 31, 6.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = hexWithAlpha(coreInner, 0.92);
+  ctx.beginPath();
+  ctx.arc(30.5, 29.5, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Micro-dust light points
+  const dots: Array<[number, number, number, string, number]> = [
+    [19, 22, 2.3, dustPrimary, isDark ? 0.9 : 0.82],
+    [47, 19.5, 1.9, dustSecondary, isDark ? 0.92 : 0.84],
+    [46.5, 43, 2.5, dustPrimary, isDark ? 0.78 : 0.7],
+    [17.5, 42.5, 1.7, dustSecondary, isDark ? 0.72 : 0.62],
+    [39, 14, 1.3, dustPrimary, 0.56],
+    [26, 48.5, 1.25, dustPrimary, 0.5],
+  ];
+  for (const [cx, cy, r, color, alpha] of dots) {
+    ctx.fillStyle = hexWithAlpha(color, alpha);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+  try {
+    return canvas.toDataURL('image/png');
+  } catch {
+    return getBrandFaviconDataUri(theme, palette);
+  }
 }
 
 interface BrandIconProps {

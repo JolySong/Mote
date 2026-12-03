@@ -158,6 +158,7 @@ export interface TranslationDictionary {
     emptyTimelineDesc: string;
     scrollToLatest: string;
     replyAction: string;
+    quoteReplyAction: string;
     replyingTo: string;
     originalMessageUnavailable: string;
     showMore: string;
@@ -223,8 +224,11 @@ export interface TranslationDictionary {
     encryptionIrreversibleHint: string;
     algorithmLabel: string;
     deviceIdLabel: string;
+    keyFingerprintLabel: string;
     keyStatusLabel: string;
-    keyStatusWebFallback: string;
+    keyStatusReady: string;
+    keyStatusInitializing: string;
+    keyStatusError: string;
     keyStatusNotice: string;
     membersSection: string;
     leaveRoom: string;
@@ -391,8 +395,8 @@ export const zhCN: TranslationDictionary = {
     featureSyncDesc: '基于 /sync 长轮询自动断线重连，即时呈现消息卡片、输入提示与已读回执。',
     featureMediaTitle: '剪贴板与拖拽上传',
     featureMediaDesc: '支持截图直接粘贴与多文件拖拽，实时进度反馈、灯箱预览与视频内嵌播放。',
-    featureE2eeTitle: '透明的加密状态提示',
-    featureE2eeDesc: '清晰标示房间加密算法与当前 Web 设备密钥状态，无法解密时提供降级说明。',
+    featureE2eeTitle: 'Matrix 官方端到端加密',
+    featureE2eeDesc: '集成 Matrix 官方 Rust Crypto WASM 引擎，支持 Olm/Megolm 端到端加密消息与加密媒体传输。',
     errorEmptyServer: '请先输入有效的 Homeserver 域名或地址。',
     errorEmptyCredentials: '请输入用户名和密码。',
     errorEmptyToken: '请输入有效的 Access Token。',
@@ -455,7 +459,7 @@ export const zhCN: TranslationDictionary = {
     emptyRoomsDesc: '点击上方“加入 / 创建”输入房间别名，或等待他人邀请你进入对话。',
     emptySearchTitle: '未找到匹配的房间',
     emptySearchDesc: '尝试更换关键词或切换筛选分组。',
-    encryptedPreview: '加密消息（需已验证设备密钥）',
+    encryptedPreview: '加密消息（等待会话密钥）',
     mediaImagePreview: '[图片]',
     mediaVideoPreview: '[视频]',
     mediaAudioPreview: '[音频]',
@@ -485,6 +489,7 @@ export const zhCN: TranslationDictionary = {
     emptyTimelineDesc: '发送第一条消息，或者直接粘贴截图、拖入文件开始讨论。',
     scrollToLatest: '回到底部',
     replyAction: '回复',
+    quoteReplyAction: '引用回复',
     replyingTo: '正在回复',
     originalMessageUnavailable: '原消息尚未加载或不可用',
     showMore: '展开全文',
@@ -499,14 +504,14 @@ export const zhCN: TranslationDictionary = {
     typingTwo: '{name1} 和 {name2} 正在输入…',
     typingMany: '{name1}、{name2} 等 {count} 人正在输入…',
     messageRedacted: '此消息已被撤回',
-    encryptedFallbackTitle: '无法解密此加密消息',
-    encryptedFallbackDesc: '当前浏览器会话未持有此房间的 Megolm 会话密钥（未导入密钥备份或未完成交叉验证）。请在已验证客户端查看，或于未加密房间沟通。',
+    encryptedFallbackTitle: '暂无法解密此加密消息',
+    encryptedFallbackDesc: '本设备尚未收到该条消息的 Megolm 历史密钥（例如在当前浏览器登录前发送）。若发件端或你已登录的其他设备补发密钥，消息将自动解密显示。',
     encryptedAlgorithmLabel: '算法',
     encryptedDeviceLabel: '发送设备',
   },
   composer: {
     placeholder: '输入消息，Enter 发送，Shift + Enter 换行，支持粘贴截图或拖拽文件…',
-    placeholderEncrypted: '发送消息至加密房间（本 Web 会话将以标准事件提交，若服务端强制加密可能受限）…',
+    placeholderEncrypted: '发送端到端加密消息（Olm/Megolm 加密，Enter 发送，支持加密图片与文件）…',
     send: '发送',
     attachFiles: '添加附件',
     pasteHint: '支持 Ctrl/Cmd + V 粘贴图片、视频与文件',
@@ -550,9 +555,12 @@ export const zhCN: TranslationDictionary = {
     encryptionIrreversibleHint: '按 Matrix 协议规范，端到端加密（m.megolm.v1.aes-sha2）开启后无法关闭。',
     algorithmLabel: '加密算法',
     deviceIdLabel: '当前设备 ID',
+    keyFingerprintLabel: '设备密钥指纹 (Ed25519)',
     keyStatusLabel: '密钥状态',
-    keyStatusWebFallback: '未验证浏览器会话（无本地 Megolm 密钥库）',
-    keyStatusNotice: '该房间启用了 Matrix E2EE。由于当前轻量 Web 客户端未加载原生 Olm/Megolm 密钥备份，历史与实时密文消息将以安全降级卡片显示，避免静默丢失。',
+    keyStatusReady: '已启用 Matrix 官方 Olm/Megolm 本地密钥库',
+    keyStatusInitializing: '正在初始化加密密钥库…',
+    keyStatusError: '加密引擎初始化失败',
+    keyStatusNotice: '该房间已通过 Matrix 官方 Rust Crypto WASM 引擎启用端到端加密，消息与媒体附件均在浏览器本地加密后传输；登录前的历史密文仍需对应会话密钥方可解密。',
     membersSection: '房间成员',
     leaveRoom: '退出房间',
     leaveConfirm: '确定要退出当前房间吗？',
@@ -571,7 +579,7 @@ export const zhCN: TranslationDictionary = {
     createTopicPlaceholder: '简述讨论主题与公告…',
     createPrivateLabel: '设为私有房间（仅受邀成员可加入）',
     createEncryptLabel: '启用端到端加密（m.megolm.v1.aes-sha2）',
-    createEncryptHint: '开启后无法关闭；如需在本轻量 Web 端直接明文收发消息，可保持关闭。',
+    createEncryptHint: '开启后无法关闭；房间内的文本与媒体附件都将通过 Olm/Megolm 在本地加密后传输。',
     createButton: '创建房间',
     creating: '正在创建…',
   },

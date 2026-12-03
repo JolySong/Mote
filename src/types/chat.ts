@@ -1,4 +1,9 @@
-import type { MatrixMediaInfo, MatrixMsgType } from './matrix';
+import type {
+  MatrixEncryptedFile,
+  MatrixMediaInfo,
+  MatrixMsgType,
+  MatrixTimelineEvent,
+} from './matrix';
 
 export interface MatrixSession {
   homeserverUrl: string;
@@ -52,8 +57,12 @@ export interface ChatMessage {
   body: string;
   filename?: string;
   mxcUrl?: string;
+  encryptedFile?: MatrixEncryptedFile;
   localPreviewUrl?: string; // ObjectURL used during optimistic upload before server mxc:// settles
   mediaInfo?: MatrixMediaInfo;
+  isEncryptedOrigin?: boolean;
+  rawEncryptedEvent?: MatrixTimelineEvent;
+  decryptionError?: string;
   encryptionAlgorithm?: string;
   encryptionSessionId?: string;
   encryptionDeviceId?: string;
@@ -81,7 +90,14 @@ export interface RoomEncryptionState {
   isEncrypted: boolean;
   algorithm?: string;
   rotationPeriodMs?: number;
-  deviceKeyStatus: 'unverified-web-session' | 'not-encrypted';
+  deviceKeyStatus: 'ready' | 'initializing' | 'error' | 'not-encrypted';
+}
+
+export interface CryptoEngineStatus {
+  state: 'idle' | 'initializing' | 'ready' | 'error';
+  ed25519Key?: string;
+  curve25519Key?: string;
+  errorMessage?: string;
 }
 
 export type RoomJoinRule = 'public' | 'invite' | 'knock' | 'restricted' | 'private';

@@ -80,6 +80,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mentionListRef = useRef<HTMLDivElement | null>(null);
   const selectedMentionsRef = useRef<Map<string, MessageMentionTarget>>(new Map());
+  const isComposingRef = useRef(false);
+  const lastCompositionEndRef = useRef(0);
 
   const { notifyTyping, stopTyping } = useTypingNotifier(session, room.roomId);
 
@@ -298,6 +300,21 @@ export const Composer: React.FC<ComposerProps> = ({
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    // macOS / Safari fires compositionend right before the confirming Return keydown,
+    // and some IMEs report keyCode === 229 or key === 'Process'.
+    const native = event.nativeEvent as KeyboardEvent & { keyCode?: number };
+    const isImeComposing =
+      native.isComposing ||
+      isComposingRef.current ||
+      event.key === 'Process' ||
+      event.keyCode === 229 ||
+      native.keyCode === 229 ||
+      performance.now() - lastCompositionEndRef.current < 80;
+
+    if (isImeComposing) {
+      return;
+    }
+
     if (isMentionMenuOpen) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
@@ -318,7 +335,6 @@ export const Composer: React.FC<ComposerProps> = ({
       if (
         (event.key === 'Enter' || event.key === 'Tab') &&
         !event.shiftKey &&
-        !event.nativeEvent.isComposing &&
         mentionCandidates.length > 0
       ) {
         event.preventDefault();
@@ -335,7 +351,7 @@ export const Composer: React.FC<ComposerProps> = ({
       }
     }
 
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void handleSend();
     }
@@ -497,11 +513,25 @@ export const Composer: React.FC<ComposerProps> = ({
               ref={textareaRef}
               rows={1}
               value={text}
+              onCompositionStart={() => {
+                isComposingRef.current = true;
+              }}
+              onCompositionEnd={(e) => {
+                isComposingRef.current = false;
+                lastCompositionEndRef.current = performance.now();
+                const target = e.currentTarget;
+                syncMentionFromCursor(
+                  target.value,
+                  target.selectionStart ?? target.value.length,
+                );
+              }}
               onChange={(e) => {
                 const nextVal = e.target.value;
                 const cursor = e.target.selectionStart ?? nextVal.length;
                 setText(nextVal);
-                syncMentionFromCursor(nextVal, cursor);
+                if (!isComposingRef.current) {
+                  syncMentionFromCursor(nextVal, cursor);
+                }
                 if (isPersonalNotes) return;
                 if (nextVal.trim()) {
                   notifyTyping();
