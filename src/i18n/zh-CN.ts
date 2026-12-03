@@ -28,6 +28,11 @@ export interface TranslationDictionary {
     accentCobalt: string;
     accentAmber: string;
     accentCustom: string;
+    fontSizeLabel: string;
+    fontSizeSmall: string;
+    fontSizeDefault: string;
+    fontSizeLarge: string;
+    fontSizeXLarge: string;
   };
   locale: {
     label: string;
@@ -256,6 +261,8 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     openSettings: string;
+    basicInfoSection: string;
+    basicInfoHint: string;
     preferencesSection: string;
     preferencesHint: string;
     avatarLabel: string;
@@ -264,6 +271,7 @@ export interface TranslationDictionary {
     avatarHint: string;
     displayNameLabel: string;
     displayNamePlaceholder: string;
+    usernameLockedHint: string;
     matrixIdLabel: string;
     homeserverLabel: string;
     deviceIdLabel: string;
@@ -323,6 +331,27 @@ export interface TranslationDictionary {
     invitedSuccess: string;
     errorInvalidUserId: string;
   };
+  notifications: {
+    label: string;
+    description: string;
+    enabledStatus: string;
+    deniedStatus: string;
+    unsupportedStatus: string;
+    macOsHint: string;
+    windowsOsHint: string;
+    genericOsHint: string;
+    testButton: string;
+    testTitle: string;
+    testBody: string;
+    testSentToast: string;
+    testFailedToast: string;
+    enabledToast: string;
+    disabledToast: string;
+    deniedToast: string;
+    encryptedBody: string;
+    inviteTitle: string;
+    inviteBody: string;
+  };
   time: {
     today: string;
     yesterday: string;
@@ -359,6 +388,11 @@ export const zhCN: TranslationDictionary = {
     accentCobalt: '霁蓝',
     accentAmber: '琥珀',
     accentCustom: '自定义',
+    fontSizeLabel: '字体大小',
+    fontSizeSmall: '小',
+    fontSizeDefault: '标准',
+    fontSizeLarge: '大',
+    fontSizeXLarge: '特大',
   },
   locale: {
     label: '界面语言',
@@ -585,16 +619,19 @@ export const zhCN: TranslationDictionary = {
   },
   profile: {
     title: '个人中心',
-    subtitle: '管理你在当前 Continuwuity 节点的个人资料、界面语言与主题外观。',
+    subtitle: '管理你在当前 Continuwuity 节点的个人资料、界面外观、字体大小与通知偏好。',
     openSettings: '打开个人中心',
+    basicInfoSection: '基础信息',
+    basicInfoHint: '头像保存后将同步到你的 Matrix 账号，用户名不支持修改。',
     preferencesSection: '界面偏好',
-    preferencesHint: '语言与主题切换会立即生效并自动保存在本地。',
+    preferencesHint: '语言、外观、字体大小与通知设置会立即生效并保存在本地。',
     avatarLabel: '个人头像',
     uploadAvatar: '选择新头像',
     removeAvatar: '移除头像',
     avatarHint: '支持 PNG、JPG、WebP、GIF，大小不超过 10 MB',
-    displayNameLabel: '显示名称（昵称）',
+    displayNameLabel: '用户名',
     displayNamePlaceholder: '输入对外展示的昵称',
+    usernameLockedHint: '不支持修改',
     matrixIdLabel: 'Matrix ID',
     homeserverLabel: '当前节点',
     deviceIdLabel: '设备 ID',
@@ -653,6 +690,27 @@ export const zhCN: TranslationDictionary = {
     sending: '正在发送…',
     invitedSuccess: '已向 {userId} 发送房间邀请',
     errorInvalidUserId: '请输入有效的 Matrix ID（格式为 @用户名:域名）。',
+  },
+  notifications: {
+    label: '新消息浏览器通知',
+    description: '开启后在 Windows 与 macOS 桌面弹出新消息提醒',
+    enabledStatus: '已开启 · 切换窗口或非当前会话收到消息时提醒',
+    deniedStatus: '浏览器已拒绝通知权限',
+    unsupportedStatus: '当前浏览器或非 HTTPS 环境暂不支持桌面通知',
+    macOsHint: '请在浏览器站点设置及 macOS「系统设置 → 通知」中允许当前浏览器发送通知。',
+    windowsOsHint: '请在浏览器站点设置及 Windows「设置 → 系统 → 通知」中允许通知。',
+    genericOsHint: '请在浏览器地址栏的站点权限设置中重新允许通知。',
+    testButton: '发送测试通知',
+    testTitle: '微尘 · 通知已就绪',
+    testBody: '你将在收到新的聊天消息时看到类似的系统桌面提醒。',
+    testSentToast: '已发送测试通知，请留意系统通知中心',
+    testFailedToast: '无法弹出系统通知，请检查浏览器或系统免打扰设置',
+    enabledToast: '已开启新消息浏览器通知',
+    disabledToast: '已关闭新消息浏览器通知',
+    deniedToast: '未获得通知权限，请在浏览器设置中允许后重试',
+    encryptedBody: '收到一条加密消息',
+    inviteTitle: '新的房间邀请',
+    inviteBody: '{sender} 邀请你加入「{room}」',
   },
   time: {
     today: '今天',

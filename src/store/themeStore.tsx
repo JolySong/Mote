@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import type { AccentConfig, AccentPresetId, ResolvedTheme, ThemeMode } from '../types';
+import type { AccentConfig, AccentPresetId, FontSizeScale, ResolvedTheme, ThemeMode } from '../types';
 import { getBrandFaviconPngDataUri } from '../components/common/BrandIcon';
 import {
   DEFAULT_ACCENT_CONFIG,
@@ -12,6 +12,20 @@ import {
 
 const THEME_STORAGE_KEY = 'continuwuity_theme';
 const ACCENT_STORAGE_KEY = 'continuwuity_accent_v1';
+const FONT_SIZE_STORAGE_KEY = 'continuwuity_font_size_v1';
+
+export interface FontSizeOption {
+  id: FontSizeScale;
+  rootPx: string;
+  chatPx: string;
+}
+
+export const FONT_SIZE_OPTIONS: FontSizeOption[] = [
+  { id: 'sm', rootPx: '15px', chatPx: '13px' },
+  { id: 'md', rootPx: '16px', chatPx: '14.5px' },
+  { id: 'lg', rootPx: '17px', chatPx: '16.5px' },
+  { id: 'xl', rootPx: '18px', chatPx: '18.5px' },
+];
 
 function getStoredTheme(): ThemeMode {
   try {
@@ -52,6 +66,18 @@ function getStoredAccent(): AccentConfig {
   return DEFAULT_ACCENT_CONFIG;
 }
 
+function getStoredFontSize(): FontSizeScale {
+  try {
+    const raw = localStorage.getItem(FONT_SIZE_STORAGE_KEY);
+    if (raw === 'sm' || raw === 'md' || raw === 'lg' || raw === 'xl') {
+      return raw;
+    }
+  } catch {
+    // ignore
+  }
+  return 'md';
+}
+
 function getSystemTheme(): ResolvedTheme {
   if (typeof window === 'undefined' || !window.matchMedia) return 'light';
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
@@ -65,6 +91,8 @@ interface ThemeContextValue {
   accentPalette: GeneratedAccentPalette;
   setAccentPreset: (preset: AccentPresetId) => void;
   setCustomAccentHex: (hex: string) => void;
+  fontSize: FontSizeScale;
+  setFontSize: (scale: FontSizeScale) => void;
 }
 
 const ThemeContext = createContext<ThemeContextValue | null>(null);
@@ -73,6 +101,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [mode, setModeState] = useState<ThemeMode>(getStoredTheme);
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme);
   const [accent, setAccentState] = useState<AccentConfig>(getStoredAccent);
+  const [fontSize, setFontSizeState] = useState<FontSizeScale>(getStoredFontSize);
 
   const setMode = useCallback((next: ThemeMode) => {
     setModeState(next);
@@ -113,6 +142,15 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     [accent.customHex, persistAccent],
   );
 
+  const setFontSize = useCallback((next: FontSizeScale) => {
+    setFontSizeState(next);
+    try {
+      localStorage.setItem(FONT_SIZE_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   useEffect(() => {
     if (!window.matchMedia) return;
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
@@ -130,6 +168,13 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   useEffect(() => {
     applyAccentPaletteToDocument(accentPalette);
   }, [accentPalette]);
+
+  useEffect(() => {
+    const option =
+      FONT_SIZE_OPTIONS.find((item) => item.id === fontSize) || FONT_SIZE_OPTIONS[1];
+    document.documentElement.style.fontSize = option.rootPx;
+    document.documentElement.style.setProperty('--chat-font-size', option.chatPx);
+  }, [fontSize]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', resolvedTheme === 'dark');
@@ -173,8 +218,20 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       accentPalette,
       setAccentPreset,
       setCustomAccentHex,
+      fontSize,
+      setFontSize,
     }),
-    [mode, resolvedTheme, setMode, accent, accentPalette, setAccentPreset, setCustomAccentHex],
+    [
+      mode,
+      resolvedTheme,
+      setMode,
+      accent,
+      accentPalette,
+      setAccentPreset,
+      setCustomAccentHex,
+      fontSize,
+      setFontSize,
+    ],
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

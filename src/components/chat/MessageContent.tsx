@@ -165,7 +165,7 @@ function renderMentionsInPlainText(
       <span
         key={`${keyPrefix}-m-${tokenIdx}`}
         title={matchedMember?.userId}
-        className={`inline-block rounded-md px-1 py-0.25 mx-0.25 font-medium ${highlightClass}`}
+        className={`inline [box-decoration-break:clone] rounded-md px-1 py-0.25 mx-0.25 font-medium [overflow-wrap:anywhere] ${highlightClass}`}
       >
         {token}
       </span>,
@@ -199,19 +199,19 @@ const CodeBlock: React.FC<{ code: string; language?: string }> = ({ code, langua
   };
 
   return (
-    <div className="my-2 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700/80 bg-slate-950 text-slate-100">
+    <div className="my-2 min-w-0 max-w-full rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700/80 bg-slate-950 text-slate-100">
       <div className="px-3 py-1.5 bg-slate-900 border-b border-slate-800 flex items-center justify-between gap-2 text-[11px] text-slate-400">
-        <span className="font-mono">{language || 'code'}</span>
+        <span className="font-mono truncate">{language || 'code'}</span>
         <button
           type="button"
           onClick={() => void handleCopy()}
-          className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1 text-slate-300 hover:text-white transition-colors whitespace-nowrap shrink-0"
         >
           {copied ? <Check className="h-3 w-3 text-teal-400" /> : <Copy className="h-3 w-3" />}
           <span>{copied ? t.common.copied : t.common.copy}</span>
         </button>
       </div>
-      <pre className="p-3 overflow-x-auto text-xs font-mono leading-relaxed">
+      <pre className="p-3 max-w-full overflow-x-auto text-xs font-mono leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]">
         <code>{code}</code>
       </pre>
     </div>
@@ -235,7 +235,7 @@ function renderInlineText(
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 mx-0.5 rounded bg-slate-200/80 dark:bg-slate-800 font-mono text-[0.85em] text-slate-900 dark:text-slate-100"
+          className="px-1.5 py-0.5 mx-0.5 rounded bg-slate-200/80 dark:bg-slate-800 font-mono text-[0.85em] text-slate-900 dark:text-slate-100 [overflow-wrap:anywhere]"
         >
           {part.slice(1, -1)}
         </code>
@@ -310,8 +310,8 @@ export const MessageContent: React.FC<MessageContentProps> = ({
   const mentionMatcher = useMemo(() => buildMentionMatcher(roomMembers), [roomMembers]);
 
   return (
-    <div className="space-y-2">
-      <div className="text-[14.5px] leading-[1.6] text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+    <div className="space-y-2 min-w-0 max-w-full">
+      <div className="min-w-0 max-w-full text-[length:var(--chat-font-size,14.5px)] leading-[1.6] text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
         {segments.map((seg, index) =>
           seg.type === 'codeblock' ? (
             <CodeBlock key={index} code={seg.content} language={seg.language} />
@@ -357,7 +357,7 @@ export const MessageContent: React.FC<MessageContentProps> = ({
                 href={href}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`block rounded-lg border px-3 py-2 transition-colors ${
+                className={`block min-w-0 max-w-full overflow-hidden rounded-lg border px-3 py-2 transition-colors ${
                   isOwn
                     ? 'border-teal-700/15 dark:border-teal-400/15 bg-white/60 dark:bg-slate-900/50 hover:bg-white dark:hover:bg-slate-900/80'
                     : 'border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/50 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'

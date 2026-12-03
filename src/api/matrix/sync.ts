@@ -339,6 +339,12 @@ export function extractPersonalNotesRoomId(sync: MatrixSyncResponse): string | n
   return typeof roomId === 'string' && roomId.startsWith('!') ? roomId : null;
 }
 
+export interface MergeSyncOptions {
+  isInitialSync?: boolean;
+  activeRoomId?: string | null;
+  isWindowVisible?: boolean;
+}
+
 export function mergeSyncIntoRooms(
   prevRooms: Record<string, ChatRoom>,
   sync: MatrixSyncResponse,
@@ -346,6 +352,7 @@ export function mergeSyncIntoRooms(
   directRoomIds: Set<string>,
   decryptedEvents?: DecryptedEventLookup,
   deviceKeyStatus: RoomEncryptionState['deviceKeyStatus'] = 'ready',
+  options?: MergeSyncOptions,
 ): Record<string, ChatRoom> {
   const nextRooms: Record<string, ChatRoom> = { ...prevRooms };
 
@@ -413,6 +420,18 @@ export function mergeSyncIntoRooms(
         }
       }
 
+      const existingIds = new Set((existing?.messages || []).map((m) => m.id));
+      let newIncomingFromOthers = 0;
+      let hasNewSelfMessage = false;
+      for (const msg of incomingMessages) {
+        if (existingIds.has(msg.id)) continue;
+        if (msg.senderId === selfUserId) {
+          hasNewSelfMessage = true;
+        } else if (msg.type !== 'redacted') {
+          newIncomingFromOthers += 1;
+        }
+      }
+
       if (incomingMessages.length > 0 || redactedIds.size > 0) {
         room.messages = mergeTimelineMessages(room.messages, incomingMessages, redactedIds);
       }
@@ -435,15 +454,50 @@ export function mergeSyncIntoRooms(
       room.name = resolveRoomDisplayName(room, selfUserId, joined.summary?.['m.heroes']);
 
       // Ephemeral events: typing & read receipts
-      applyEphemeralEvents(room, joined, selfUserId);
+      const selfReceiptReceived = applyEphemeralEvents(room, joined, selfUserId);
 
-      // Unread notifications
-      if (joined.unread_notifications) {
-        if (typeof joined.unread_notifications.notification_count === 'number') {
-          room.unreadCount = joined.unread_notifications.notification_count;
+      // Unread notifications (combine server counters with reliable client-side incoming message tracking)
+      const serverNotifCount =
+        typeof joined.unread_notifications?.notification_count === 'number'
+          ? joined.unread_notifications.notification_count
+          : undefined;
+      const serverHighlightCount =
+        typeof joined.unread_notifications?.highlight_count === 'number'
+          ? joined.unread_notifications.highlight_count
+          : undefined;
+
+      const isActivelyReading =
+        !options?.isInitialSync &&
+        options?.activeRoomId === roomId &&
+        options?.isWindowVisible !== false;
+
+      if (isActivelyReading) {
+        room.unreadCount = 0;
+        room.highlightCount = 0;
+      } else if (options?.isInitialSync) {
+        if (serverNotifCount !== undefined) {
+          room.unreadCount = serverNotifCount;
         }
-        if (typeof joined.unread_notifications.highlight_count === 'number') {
-          room.highlightCount = joined.unread_notifications.highlight_count;
+        if (serverHighlightCount !== undefined) {
+          room.highlightCount = serverHighlightCount;
+        }
+      } else if (selfReceiptReceived || hasNewSelfMessage) {
+        room.unreadCount = serverNotifCount ?? 0;
+        room.highlightCount = serverHighlightCount ?? 0;
+      } else if (newIncomingFromOthers > 0) {
+        room.unreadCount = Math.max(
+          serverNotifCount ?? 0,
+          (existing?.unreadCount || 0) + newIncomingFromOthers,
+        );
+        if (serverHighlightCount !== undefined) {
+          room.highlightCount = Math.max(existing?.highlightCount || 0, serverHighlightCount);
+        }
+      } else {
+        if (serverNotifCount !== undefined) {
+          room.unreadCount = Math.max(existing?.unreadCount || 0, serverNotifCount);
+        }
+        if (serverHighlightCount !== undefined) {
+          room.highlightCount = Math.max(existing?.highlightCount || 0, serverHighlightCount);
         }
       }
 
@@ -471,7 +525,9 @@ function applyEphemeralEvents(
   room: ChatRoom,
   joined: MatrixSyncJoinedRoom,
   selfUserId: string,
-): void {
+): boolean {
+  let selfReceiptReceived = false;
+
   for (const ep of joined.ephemeral?.events || []) {
     if (ep.type === 'm.typing') {
       const userIds = Array.isArray(ep.content?.user_ids)
@@ -482,13 +538,22 @@ function applyEphemeralEvents(
       room.typingUserIds = userIds;
     } else if (ep.type === 'm.receipt' && ep.content) {
       for (const [eventId, receiptTypes] of Object.entries(ep.content)) {
-        const readMap = (receiptTypes as Record<string, unknown>)?.['m.read'] as
+        const typesObj = receiptTypes as Record<string, unknown> | undefined;
+        const privateReadMap = typesObj?.['m.read.private'] as
           | Record<string, { ts?: number }>
           | undefined;
+        if (privateReadMap && privateReadMap[selfUserId]) {
+          selfReceiptReceived = true;
+        }
+
+        const readMap = typesObj?.['m.read'] as Record<string, { ts?: number }> | undefined;
         if (!readMap) continue;
 
         for (const [readerId, meta] of Object.entries(readMap)) {
-          if (readerId === selfUserId) continue;
+          if (readerId === selfUserId) {
+            selfReceiptReceived = true;
+            continue;
+          }
           // Remove reader from previous events so each user appears at their latest read marker
           for (const existingEventId of Object.keys(room.readReceipts)) {
             const filtered = room.readReceipts[existingEventId].filter(
@@ -513,11 +578,13 @@ function applyEphemeralEvents(
       }
     }
   }
+
+  return selfReceiptReceived;
 }
 
 export interface SyncLoopCallbacks {
   onStatusChange: (status: SyncStatus, errorMessage?: string) => void;
-  onSyncData: (response: MatrixSyncResponse) => Promise<void> | void;
+  onSyncData: (response: MatrixSyncResponse, isInitialSync: boolean) => Promise<void> | void;
   onAuthExpired: () => void;
 }
 
@@ -571,11 +638,12 @@ export class MatrixSyncLoop {
     while (this.running) {
       this.abortController = new AbortController();
       try {
+        const isInitialSync = !this.since;
         const res = await syncOnce(this.session, this.since, 25000, this.abortController.signal);
         if (!this.running) return;
         this.since = res.next_batch;
         this.backoffMs = 1500;
-        await this.callbacks.onSyncData(res);
+        await this.callbacks.onSyncData(res, isInitialSync);
         if (!this.running) return;
         this.callbacks.onStatusChange('connected');
       } catch (err) {

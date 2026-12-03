@@ -34,6 +34,9 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
     }
   }
 
+  const hasUnread = room.unreadCount > 0;
+  const unreadLabel = room.unreadCount > 99 ? '99+' : String(room.unreadCount);
+
   return (
     <button
       type="button"
@@ -41,7 +44,9 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
       className={`w-full text-left rounded-xl px-3 py-2.5 flex items-center gap-3 transition-colors border focus-visible:outline-2 focus-visible:outline-teal-600 ${
         isActive
           ? 'bg-white dark:bg-[#19222E] border-slate-200/90 dark:border-slate-700/80 shadow-xs'
-          : 'bg-transparent border-transparent hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
+          : hasUnread
+            ? 'bg-white/60 dark:bg-[#141B24]/75 border-slate-200/60 dark:border-slate-800/80 hover:bg-white dark:hover:bg-[#19222E]'
+            : 'bg-transparent border-transparent hover:bg-slate-200/50 dark:hover:bg-slate-800/50'
       }`}
     >
       <Avatar id={room.roomId} label={displayName} mxcUrl={room.avatarMxcUrl} size="md" />
@@ -57,8 +62,8 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
             )}
             <span
               className={`truncate text-sm ${
-                room.unreadCount > 0 || isActive
-                  ? 'font-semibold text-slate-900 dark:text-slate-50'
+                hasUnread || isActive
+                  ? 'font-semibold text-slate-950 dark:text-white'
                   : 'font-medium text-slate-800 dark:text-slate-200'
               }`}
             >
@@ -66,24 +71,34 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
             </span>
           </div>
           {room.lastActivityTs > 0 && (
-            <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400 shrink-0">
+            <span
+              className={`text-[11px] font-mono tabular-nums shrink-0 ${
+                hasUnread && !isActive
+                  ? 'text-red-500 dark:text-red-400 font-medium'
+                  : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
               {formatRoomTimestamp(room.lastActivityTs, locale, t)}
             </span>
           )}
         </div>
 
         <div className="mt-0.5 flex items-center justify-between gap-2">
-          <p className="truncate text-xs text-slate-500 dark:text-slate-400">{preview}</p>
-          {room.unreadCount > 0 && (
+          <p
+            className={`truncate text-xs ${
+              hasUnread && !isActive
+                ? 'text-slate-700 dark:text-slate-200 font-medium'
+                : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {preview}
+          </p>
+          {hasUnread && (
             <span
               aria-label={`${room.unreadCount} unread`}
-              className={`shrink-0 font-mono tabular-nums text-[11px] font-semibold ${
-                room.highlightCount > 0
-                  ? 'text-rose-600 dark:text-rose-400'
-                  : 'text-teal-700 dark:text-teal-400'
-              }`}
+              className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white font-mono tabular-nums text-[11px] font-bold inline-flex items-center justify-center leading-none shadow-[0_1px_4px_rgba(239,68,68,0.45)]"
             >
-              {room.unreadCount > 99 ? '99+' : room.unreadCount}
+              {unreadLabel}
             </span>
           )}
         </div>

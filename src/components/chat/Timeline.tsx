@@ -48,9 +48,9 @@ export const Timeline: React.FC<TimelineProps> = ({
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-4 sm:px-6 lg:px-8 py-5"
+        className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 py-5"
       >
-        <div className="max-w-4xl mx-auto">
+        <div className="max-w-4xl mx-auto min-w-0">
           {/* Load Earlier History Trigger */}
           {room.messages.length > 0 && (
             <div className="mb-6 flex justify-center">

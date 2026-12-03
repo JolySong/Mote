@@ -132,17 +132,17 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
     return (
       <div
-        className={`mb-2 rounded-lg px-2.5 py-2 border text-xs space-y-0.5 ${
+        className={`mb-2 min-w-0 max-w-full rounded-lg px-2.5 py-2 border text-xs space-y-0.5 ${
           isOwn
             ? 'border-teal-700/15 dark:border-teal-400/15 bg-white/60 dark:bg-slate-900/50'
             : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/90 dark:bg-slate-900/60'
         }`}
       >
-        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+        <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 min-w-0">
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
           <span className="truncate">{targetSender || t.chat.replyingTo}</span>
         </div>
-        <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words">
+        <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere]">
           {repliedMessage
             ? repliedMessage.type === 'encrypted'
               ? t.sidebar.encryptedPreview
@@ -192,7 +192,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
   return (
     <article
-      className={`group flex gap-3 ${isOwn ? 'justify-end' : 'justify-start'} ${
+      className={`group flex gap-3 min-w-0 max-w-full ${isOwn ? 'justify-end' : 'justify-start'} ${
         isGroupedWithPrev ? 'mt-1.5' : 'mt-5'
       }`}
     >
@@ -218,14 +218,14 @@ export const MessageCard: React.FC<MessageCardProps> = ({
         {/* Sender Name & Timestamp Header */}
         {!isGroupedWithPrev && (
           <div
-            className={`mb-1 px-0.5 flex items-center gap-2 text-xs ${
+            className={`mb-1 px-0.5 flex items-center gap-2 text-xs max-w-full ${
               isOwn ? 'flex-row-reverse' : 'flex-row'
             }`}
           >
             <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
               {isOwn ? t.common.you : senderName}
             </span>
-            <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500">
+            <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
               {formatClockTime(message.timestamp, locale)}
             </span>
           </div>
@@ -233,13 +233,13 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
         {/* Message Card + Hover Quick Actions */}
         <div
-          className={`flex items-end gap-1.5 max-w-full ${
+          className={`flex items-end gap-1.5 min-w-0 max-w-full ${
             isOwn ? 'flex-row-reverse' : 'flex-row'
           }`}
         >
           <div
             onContextMenu={handleCardContextMenu}
-            className={`rounded-2xl border transition-colors ${
+            className={`min-w-0 max-w-full rounded-2xl border transition-colors ${
               isStandaloneImage ? 'p-1.5' : 'px-4 py-3'
             } ${
               message.status === 'failed'
@@ -371,6 +371,20 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
         {renderReadReceipts()}
       </div>
+
+      {/* Right Avatar Slot for Self */}
+      {isOwn && (
+        <div className="w-8 shrink-0 pt-0.5">
+          {!isGroupedWithPrev && (
+            <Avatar
+              id={message.senderId}
+              label={session?.displayName || senderName}
+              mxcUrl={session?.avatarMxcUrl || member?.avatarMxcUrl}
+              size="sm"
+            />
+          )}
+        </div>
+      )}
 
       {contextMenu &&
         createPortal(

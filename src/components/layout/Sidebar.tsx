@@ -45,11 +45,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfile
       ? rooms[personalNotesRoomId]
       : undefined;
 
-  const { joinedRooms, invitedRooms, showPersonalAssistant } = useMemo(() => {
+  const { joinedRooms, invitedRooms, showPersonalAssistant, totalUnreadCount } = useMemo(() => {
     const all = Object.values(rooms);
     const invited = all
       .filter((r) => r.membership === 'invite')
       .sort((a, b) => b.lastActivityTs - a.lastActivityTs);
+
+    const totalUnread = all
+      .filter((r) => r.membership === 'join')
+      .reduce((sum, r) => sum + (r.unreadCount > 0 ? r.unreadCount : 0), 0);
 
     const normalizedQuery = query.trim().toLowerCase();
 
@@ -80,6 +84,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfile
       joinedRooms: joined,
       invitedRooms: invited,
       showPersonalAssistant: visibleInFilter && matchesAssistantQuery,
+      totalUnreadCount: totalUnread,
     };
   }, [rooms, personalNotesRoomId, personalNotesRoom, query, filter, t.assistant.name, t.assistant.sidebarSubtitle]);
 
@@ -176,18 +181,24 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfile
         <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800/70">
           {filterTabs.map((tab) => {
             const active = filter === tab.value;
+            const showUnreadBadge = tab.value === 'unread' && totalUnreadCount > 0;
             return (
               <button
                 key={tab.value}
                 type="button"
                 onClick={() => setFilter(tab.value)}
-                className={`py-1.5 px-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap truncate ${
+                className={`py-1.5 px-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 min-w-0 ${
                   active
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
                 }`}
               >
-                {tab.label}
+                <span className="truncate">{tab.label}</span>
+                {showUnreadBadge && (
+                  <span className="shrink-0 min-w-[16px] h-4 px-1 rounded-full bg-red-500 text-white font-mono tabular-nums text-[10px] font-bold inline-flex items-center justify-center leading-none">
+                    {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+                  </span>
+                )}
               </button>
             );
           })}
@@ -236,18 +247,30 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfile
                   </span>
                 )}
               </div>
-              <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
-                {isOpeningPersonalNotes ? t.assistant.opening : personalPreview}
-              </p>
+              <div className="mt-0.5 flex items-center justify-between gap-2">
+                <p className="truncate text-xs text-slate-500 dark:text-slate-400">
+                  {isOpeningPersonalNotes ? t.assistant.opening : personalPreview}
+                </p>
+                {(personalNotesRoom?.unreadCount || 0) > 0 && (
+                  <span
+                    aria-label={`${personalNotesRoom!.unreadCount} unread`}
+                    className="shrink-0 min-w-[20px] h-5 px-1.5 rounded-full bg-red-500 text-white font-mono tabular-nums text-[11px] font-bold inline-flex items-center justify-center leading-none shadow-[0_1px_4px_rgba(239,68,68,0.45)]"
+                  >
+                    {personalNotesRoom!.unreadCount > 99 ? '99+' : personalNotesRoom!.unreadCount}
+                  </span>
+                )}
+              </div>
             </div>
           </button>
         )}
 
         {invitedRooms.length > 0 && (
           <div className="space-y-1.5">
-            <div className="px-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-              {t.sidebar.invitesHeader} ·{' '}
-              <span className="font-mono tabular-nums">{invitedRooms.length}</span>
+            <div className="px-2 flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400">
+              <span>{t.sidebar.invitesHeader}</span>
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white font-mono tabular-nums text-[10px] font-bold inline-flex items-center justify-center leading-none">
+                {invitedRooms.length > 99 ? '99+' : invitedRooms.length}
+              </span>
             </div>
             {invitedRooms.map((invite) => {
               const busy = busyInviteId === invite.roomId;

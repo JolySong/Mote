@@ -60,6 +60,20 @@ import {
   uploadMediaWithProgress,
 } from '../api/matrix';
 import type { DecryptedEventLookup } from '../api/matrix';
+import { useTheme } from './themeStore';
+import { interpolate, useI18n } from '../i18n';
+import { getBrandFaviconPngDataUri } from '../components/common/BrandIcon';
+import {
+  type NotificationPermissionState,
+  closeAllNotifications,
+  closeRoomNotifications,
+  getNotificationPermission,
+  isNotificationSupported,
+  readNotificationsEnabled,
+  requestBrowserNotificationPermission,
+  saveNotificationsEnabled,
+  showBrowserNotification,
+} from '../utils/notifications';
 
 const SESSION_STORAGE_KEY = 'continuwuity_session_v1';
 const PERSONAL_NOTES_STORAGE_PREFIX = 'continuwuity_personal_notes_v1_';
@@ -179,6 +193,11 @@ interface ChatContextValue {
   syncStatus: SyncStatus;
   syncError: string | null;
   cryptoStatus: CryptoEngineStatus;
+  notificationsEnabled: boolean;
+  notificationPermission: NotificationPermissionState;
+  notificationSupported: boolean;
+  setNotificationsEnabled: (enabled: boolean) => Promise<NotificationPermissionState>;
+  sendTestNotification: () => boolean;
   replyToMessage: ChatMessage | null;
   lightboxItem: LightboxItem | null;
   toasts: ToastMessage[];
@@ -248,6 +267,9 @@ interface ChatContextValue {
 const ChatContext = createContext<ChatContextValue | null>(null);
 
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { resolvedTheme, accentPalette } = useTheme();
+  const { t } = useI18n();
+
   const [session, setSession] = useState<MatrixSession | null>(null);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
   const [rooms, setRooms] = useState<Record<string, ChatRoom>>({});
@@ -257,6 +279,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [cryptoStatus, setCryptoStatus] = useState<CryptoEngineStatus>({ state: 'idle' });
+  const [notificationSupported] = useState<boolean>(() => isNotificationSupported());
+  const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>(
+    () => getNotificationPermission(),
+  );
+  const [notificationsEnabled, setNotificationsEnabledState] = useState<boolean>(
+    () => readNotificationsEnabled() && getNotificationPermission() === 'granted',
+  );
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -265,6 +294,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const cryptoRef = useRef<MatrixCryptoManager | null>(null);
   const cryptoStateRef = useRef<RoomEncryptionState['deviceKeyStatus']>('initializing');
   const roomsRef = useRef<Record<string, ChatRoom>>({});
+  const activeRoomIdRef = useRef<string | null>(null);
+  const personalNotesRoomIdRef = useRef<string | null>(null);
+  const notificationsEnabledRef = useRef<boolean>(notificationsEnabled);
+  const notifiedEventIdsRef = useRef<Set<string>>(new Set());
+  const themeRef = useRef({ resolvedTheme, accentPalette });
+  const tRef = useRef(t);
   const joinedMembersCacheRef = useRef<Map<string, string[]>>(new Map());
   const directRoomIdsRef = useRef<Set<string>>(new Set());
   const lastReadSentRef = useRef<Record<string, string>>({});
@@ -272,6 +307,127 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     roomsRef.current = rooms;
   }, [rooms]);
+
+  useEffect(() => {
+    activeRoomIdRef.current = activeRoomId;
+    if (activeRoomId && document.visibilityState === 'visible') {
+      closeRoomNotifications(activeRoomId);
+    }
+  }, [activeRoomId]);
+
+  useEffect(() => {
+    personalNotesRoomIdRef.current = personalNotesRoomId;
+  }, [personalNotesRoomId]);
+
+  useEffect(() => {
+    notificationsEnabledRef.current = notificationsEnabled;
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    themeRef.current = { resolvedTheme, accentPalette };
+  }, [resolvedTheme, accentPalette]);
+
+  useEffect(() => {
+    tRef.current = t;
+  }, [t]);
+
+  // Keep browser notification permission in sync when user changes OS/browser site settings
+  useEffect(() => {
+    if (!notificationSupported) return;
+
+    const refreshPermission = () => {
+      const perm = getNotificationPermission();
+      setNotificationPermission(perm);
+      if (perm === 'granted') {
+        const stored = readNotificationsEnabled();
+        setNotificationsEnabledState(stored);
+      } else {
+        setNotificationsEnabledState(false);
+      }
+    };
+
+    const handleWindowFocus = () => {
+      refreshPermission();
+      if (activeRoomIdRef.current) {
+        closeRoomNotifications(activeRoomIdRef.current);
+      }
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        handleWindowFocus();
+      }
+    };
+
+    window.addEventListener('focus', handleWindowFocus);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let permStatus: PermissionStatus | null = null;
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((status) => {
+          permStatus = status;
+          permStatus.onchange = refreshPermission;
+        })
+        .catch(() => {
+          // Safari and some browsers do not support permissions.query('notifications')
+        });
+    }
+
+    return () => {
+      window.removeEventListener('focus', handleWindowFocus);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (permStatus) {
+        permStatus.onchange = null;
+      }
+    };
+  }, [notificationSupported]);
+
+  const setNotificationsEnabled = useCallback(
+    async (enabled: boolean): Promise<NotificationPermissionState> => {
+      if (!enabled) {
+        saveNotificationsEnabled(false);
+        setNotificationsEnabledState(false);
+        closeAllNotifications();
+        return getNotificationPermission();
+      }
+
+      if (!isNotificationSupported()) {
+        setNotificationPermission('unsupported');
+        setNotificationsEnabledState(false);
+        return 'unsupported';
+      }
+
+      const perm = await requestBrowserNotificationPermission();
+      setNotificationPermission(perm);
+
+      if (perm === 'granted') {
+        saveNotificationsEnabled(true);
+        setNotificationsEnabledState(true);
+      } else {
+        saveNotificationsEnabled(false);
+        setNotificationsEnabledState(false);
+      }
+
+      return perm;
+    },
+    [],
+  );
+
+  const sendTestNotification = useCallback((): boolean => {
+    if (getNotificationPermission() !== 'granted') return false;
+    const { resolvedTheme: curTheme, accentPalette: curPalette } = themeRef.current;
+    const curT = tRef.current;
+    const icon = getBrandFaviconPngDataUri(curTheme, curPalette, 128);
+    const created = showBrowserNotification({
+      title: curT.notifications.testTitle,
+      body: curT.notifications.testBody,
+      icon,
+      tag: `mote-test-${Date.now()}`,
+    });
+    return Boolean(created);
+  }, []);
 
   const pushToast = useCallback((tone: ToastMessage['tone'], message: string) => {
     const id = `toast_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -432,7 +588,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setSyncStatus(status);
           setSyncError(errMsg || null);
         },
-        onSyncData: async (res) => {
+        onSyncData: async (res, isInitialSync) => {
           if (cancelled) return;
 
           const updatedDirects = extractDirectRoomIds(res);
@@ -508,6 +664,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
           if (cancelled) return;
 
+          const prevSnapshot = roomsRef.current;
+          const mergeOptions = {
+            isInitialSync,
+            activeRoomId: activeRoomIdRef.current,
+            isWindowVisible: document.visibilityState !== 'hidden',
+          };
+          const mergedRooms = mergeSyncIntoRooms(
+            prevSnapshot,
+            res,
+            session.userId,
+            directRoomIdsRef.current,
+            decryptedLookup,
+            cryptoStateRef.current,
+            mergeOptions,
+          );
+
           setRooms((prev) =>
             mergeSyncIntoRooms(
               prev,
@@ -516,10 +688,130 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               directRoomIdsRef.current,
               decryptedLookup,
               cryptoStateRef.current,
+              mergeOptions,
             ),
           );
+
+          // 3. Fire cross-platform desktop notifications for new incremental messages & invites
+          if (
+            !isInitialSync &&
+            notificationsEnabledRef.current &&
+            getNotificationPermission() === 'granted'
+          ) {
+            const curT = tRef.current;
+            const isWindowInactive =
+              document.visibilityState === 'hidden' ||
+              (typeof document.hasFocus === 'function' && !document.hasFocus());
+            const icon = getBrandFaviconPngDataUri(
+              themeRef.current.resolvedTheme,
+              themeRef.current.accentPalette,
+              128,
+            );
+
+            // Prevent unbounded growth of deduplication set
+            if (notifiedEventIdsRef.current.size > 400) {
+              notifiedEventIdsRef.current.clear();
+            }
+
+            // New messages in joined rooms
+            if (res.rooms?.join) {
+              for (const [roomId, joined] of Object.entries(res.rooms.join)) {
+                if (roomId === personalNotesRoomIdRef.current) continue;
+                if (!isWindowInactive && activeRoomIdRef.current === roomId) continue;
+
+                const incoming = (joined.timeline?.events || [])
+                  .map((ev) => timelineEventToChatMessage(roomId, ev, decryptedLookup))
+                  .filter(
+                    (msg): msg is ChatMessage =>
+                      msg !== null &&
+                      msg.senderId !== session.userId &&
+                      msg.type !== 'redacted' &&
+                      !notifiedEventIdsRef.current.has(msg.id),
+                  );
+
+                if (incoming.length === 0) continue;
+                for (const m of incoming) {
+                  notifiedEventIdsRef.current.add(m.id);
+                }
+
+                const latest = incoming[incoming.length - 1];
+                const room = mergedRooms[roomId];
+                const senderName =
+                  room?.members[latest.senderId]?.displayName ||
+                  formatMatrixLocalpart(latest.senderId);
+                const roomName =
+                  room?.name || room?.canonicalAlias || curT.common.unnamedRoom;
+
+                let preview = '';
+                if (latest.type === 'encrypted') {
+                  preview = curT.notifications.encryptedBody;
+                } else if (latest.msgtype === 'm.image') {
+                  preview = `${curT.sidebar.mediaImagePreview} ${latest.body || ''}`.trim();
+                } else if (latest.msgtype === 'm.video') {
+                  preview = `${curT.sidebar.mediaVideoPreview} ${latest.body || ''}`.trim();
+                } else if (latest.msgtype === 'm.audio') {
+                  preview = `${curT.sidebar.mediaAudioPreview} ${latest.filename || latest.body || ''}`.trim();
+                } else if (latest.msgtype === 'm.file') {
+                  preview = `${curT.sidebar.mediaFilePreview} ${latest.filename || latest.body || ''}`.trim();
+                } else {
+                  preview = latest.body;
+                }
+                if (preview.length > 140) {
+                  preview = `${preview.slice(0, 140)}…`;
+                }
+
+                const isDmStyle =
+                  Boolean(room?.isDirect) ||
+                  roomName.trim().toLowerCase() === senderName.trim().toLowerCase();
+                const title = isDmStyle ? senderName : roomName;
+                const body = isDmStyle ? preview : `${senderName}: ${preview}`;
+
+                showBrowserNotification({
+                  title,
+                  body,
+                  icon,
+                  roomId,
+                  tag: `mote-msg-${latest.id}`,
+                  onClick: () => {
+                    setActiveRoomId(roomId);
+                    setReplyToMessage(null);
+                  },
+                });
+              }
+            }
+
+            // Newly arrived room invites
+            if (res.rooms?.invite) {
+              for (const roomId of Object.keys(res.rooms.invite)) {
+                if (prevSnapshot[roomId]?.membership === 'invite') continue;
+                const inviteKey = `invite:${roomId}`;
+                if (notifiedEventIdsRef.current.has(inviteKey)) continue;
+                notifiedEventIdsRef.current.add(inviteKey);
+
+                const invitedRoom = mergedRooms[roomId];
+                const inviterName = invitedRoom?.inviterId
+                  ? invitedRoom.members[invitedRoom.inviterId]?.displayName ||
+                    formatMatrixLocalpart(invitedRoom.inviterId)
+                  : curT.common.unknownUser;
+                const roomLabel =
+                  invitedRoom?.name || invitedRoom?.canonicalAlias || curT.common.unnamedRoom;
+
+                showBrowserNotification({
+                  title: curT.notifications.inviteTitle,
+                  body: interpolate(curT.notifications.inviteBody, {
+                    sender: inviterName,
+                    room: roomLabel,
+                  }),
+                  icon,
+                  roomId,
+                  tag: `mote-invite-${roomId}`,
+                });
+              }
+            }
+          }
         },
         onAuthExpired: () => {
+          closeAllNotifications();
           cryptoRef.current?.close();
           cryptoRef.current = null;
           cryptoStateRef.current = 'initializing';
@@ -579,29 +871,54 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [session]);
 
-  // Automatically send read receipts for the active joined room when visible
+  // Automatically send read receipts and clear unread counter when viewing the active joined room
   useEffect(() => {
     if (!session || !activeRoomId) return;
-    const room = rooms[activeRoomId];
-    if (!room || room.membership !== 'join') return;
 
-    const latestConfirmed = [...room.messages]
-      .reverse()
-      .find(
-        (m) =>
-          m.status === 'sent' &&
-          !m.id.startsWith('cw_') &&
-          m.senderId !== session.userId,
-      );
-    if (!latestConfirmed) return;
+    const markActiveRoomRead = () => {
+      if (document.visibilityState === 'hidden') return;
+      const room = roomsRef.current[activeRoomId];
+      if (!room || room.membership !== 'join') return;
 
-    if (lastReadSentRef.current[activeRoomId] === latestConfirmed.id) return;
-    if (document.visibilityState === 'hidden') return;
+      if (room.unreadCount > 0 || room.highlightCount > 0) {
+        setRooms((prev) => {
+          const cur = prev[activeRoomId];
+          if (!cur || (cur.unreadCount === 0 && cur.highlightCount === 0)) return prev;
+          return {
+            ...prev,
+            [activeRoomId]: {
+              ...cur,
+              unreadCount: 0,
+              highlightCount: 0,
+            },
+          };
+        });
+      }
 
-    lastReadSentRef.current[activeRoomId] = latestConfirmed.id;
-    void sendReadReceipt(session, activeRoomId, latestConfirmed.id).catch(() => {
-      // Non-fatal
-    });
+      const latestConfirmed = [...room.messages]
+        .reverse()
+        .find(
+          (m) =>
+            m.status === 'sent' &&
+            !m.id.startsWith('cw_') &&
+            m.senderId !== session.userId,
+        );
+      if (!latestConfirmed) return;
+      if (lastReadSentRef.current[activeRoomId] === latestConfirmed.id) return;
+
+      lastReadSentRef.current[activeRoomId] = latestConfirmed.id;
+      void sendReadReceipt(session, activeRoomId, latestConfirmed.id).catch(() => {
+        // Non-fatal
+      });
+    };
+
+    markActiveRoomRead();
+    window.addEventListener('focus', markActiveRoomRead);
+    document.addEventListener('visibilitychange', markActiveRoomRead);
+    return () => {
+      window.removeEventListener('focus', markActiveRoomRead);
+      document.removeEventListener('visibilitychange', markActiveRoomRead);
+    };
   }, [session, activeRoomId, rooms]);
 
   const signInWithPassword = useCallback(
@@ -696,11 +1013,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const signOut = useCallback(async () => {
+    closeAllNotifications();
     syncLoopRef.current?.stop();
     cryptoRef.current?.close();
     cryptoRef.current = null;
     cryptoStateRef.current = 'initializing';
     joinedMembersCacheRef.current.clear();
+    notifiedEventIdsRef.current.clear();
     if (session) {
       await logoutSession(session);
     }
@@ -721,6 +1040,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const selectRoom = useCallback((roomId: string | null) => {
+    if (roomId) {
+      closeRoomNotifications(roomId);
+      setRooms((prev) => {
+        const cur = prev[roomId];
+        if (!cur || (cur.unreadCount === 0 && cur.highlightCount === 0)) return prev;
+        return {
+          ...prev,
+          [roomId]: {
+            ...cur,
+            unreadCount: 0,
+            highlightCount: 0,
+          },
+        };
+      });
+    }
     setActiveRoomId(roomId);
     setReplyToMessage(null);
   }, []);
@@ -1615,6 +1949,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncStatus,
       syncError,
       cryptoStatus,
+      notificationsEnabled,
+      notificationPermission,
+      notificationSupported,
+      setNotificationsEnabled,
+      sendTestNotification,
       replyToMessage,
       lightboxItem,
       toasts,
@@ -1656,6 +1995,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncStatus,
       syncError,
       cryptoStatus,
+      notificationsEnabled,
+      notificationPermission,
+      notificationSupported,
+      setNotificationsEnabled,
+      sendTestNotification,
       replyToMessage,
       lightboxItem,
       toasts,

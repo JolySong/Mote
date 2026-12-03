@@ -563,7 +563,7 @@ export const Composer: React.FC<ComposerProps> = ({
               onKeyDown={handleKeyDown}
               onPaste={onPaste}
               placeholder={placeholderText}
-              className="flex-1 resize-none bg-transparent py-2 px-1.5 text-sm leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
+              className="flex-1 resize-none bg-transparent py-2 px-1.5 text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
             />
 
             <button

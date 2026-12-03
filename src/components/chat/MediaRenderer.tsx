@@ -74,7 +74,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
 
   if (isImage) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2 min-w-0 max-w-full">
         <div className="relative inline-block max-w-[min(22rem,100%)] overflow-hidden rounded-xl">
           {loading && !url ? (
             <div className="h-44 w-60 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -128,7 +128,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
         </div>
 
         {hasCaption && (
-          <p className="px-1 text-[14.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+          <p className="px-1 text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.body}
           </p>
         )}
@@ -138,7 +138,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
 
   if (isVideo) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2 min-w-0 max-w-full">
         <div className="relative overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-950 max-w-md">
           {loading && !url ? (
             <div className="h-44 w-72 flex flex-col items-center justify-center gap-2 text-xs text-slate-300">
@@ -203,7 +203,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
         </div>
 
         {hasCaption && (
-          <p className="text-[14.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+          <p className="text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.body}
           </p>
         )}
@@ -231,7 +231,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
 
   if (isFile) {
     return (
-      <div className="space-y-2">
+      <div className="space-y-2 min-w-0 max-w-full">
         <div className="rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/60 p-3 flex items-center gap-3 min-w-[230px] max-w-sm">
           <div className="h-10 w-10 rounded-lg bg-teal-600/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300 flex items-center justify-center shrink-0">
             <FileText className="h-5 w-5" aria-hidden="true" />
@@ -272,7 +272,7 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
         </div>
 
         {hasCaption && (
-          <p className="text-[14.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+          <p className="text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
             {message.body}
           </p>
         )}
