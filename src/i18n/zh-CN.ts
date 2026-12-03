@@ -202,6 +202,14 @@ export interface TranslationDictionary {
     mentionRoomDesc: string;
     mentionEmpty: string;
     mentionHint: string;
+    screenshot: string;
+    screenshotHint: string;
+    screenshotFullScreen: string;
+    screenshotReselect: string;
+    screenshotConfirm: string;
+    screenshotUnsupported: string;
+    screenshotPolicyBlocked: string;
+    screenshotFailed: string;
   };
   media: {
     loadingMedia: string;
@@ -562,6 +570,14 @@ export const zhCN: TranslationDictionary = {
     mentionRoomDesc: '通知当前房间所有成员',
     mentionEmpty: '未找到匹配的房间成员',
     mentionHint: '↑↓ 选择 · Enter 确认 · Esc 关闭',
+    screenshot: '截图',
+    screenshotHint: '拖动框选区域（支持拖动调整位置），Enter 完成截图，Esc 取消',
+    screenshotFullScreen: '截取全屏',
+    screenshotReselect: '重选',
+    screenshotConfirm: '完成截图',
+    screenshotUnsupported: '当前浏览器暂不支持网页截屏，可使用系统截图后 Ctrl/Cmd + V 直接粘贴。',
+    screenshotPolicyBlocked: '当前内嵌预览环境限制了网页截屏权限，请在新标签页打开，或使用系统截图后 Ctrl/Cmd + V 粘贴。',
+    screenshotFailed: '截屏未能完成，请重试或直接使用系统截图粘贴。',
   },
   media: {
     loadingMedia: '正在加载媒体…',

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Loader2 } from 'lucide-react';
 import { ThemeProvider } from './store/themeStore';
 import { ChatProvider, useChat } from './store/chatStore';
@@ -30,6 +30,20 @@ const AppRouter: React.FC = () => {
 };
 
 export default function App() {
+  useEffect(() => {
+    const handleGlobalContextMenu = (event: MouseEvent) => {
+      if (!event.defaultPrevented) {
+        window.dispatchEvent(new CustomEvent('cw:close-message-menus'));
+      }
+      event.preventDefault();
+    };
+
+    document.addEventListener('contextmenu', handleGlobalContextMenu);
+    return () => {
+      document.removeEventListener('contextmenu', handleGlobalContextMenu);
+    };
+  }, []);
+
   return (
     <ThemeProvider>
       <I18nProvider>
