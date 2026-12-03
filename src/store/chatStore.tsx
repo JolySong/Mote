@@ -24,14 +24,12 @@ import type {
   ToastMessage,
 } from '../types';
 import {
-  MatrixCryptoManager,
   MatrixSyncLoop,
   PERSONAL_NOTES_ACCOUNT_DATA_TYPE,
   buildMediaInfoFromAttachment,
   clearMediaObjectUrlCache,
   createRoom,
   discoverHomeserver,
-  encryptMediaAttachment,
   extractDirectRoomIds,
   extractPersonalNotesRoomId,
   fetchJoinedMembers,
@@ -60,6 +58,7 @@ import {
   uploadMediaWithProgress,
 } from '../api/matrix';
 import type { DecryptedEventLookup } from '../api/matrix';
+import type { MatrixCryptoManager } from '../api/matrix/crypto';
 import { useTheme } from './themeStore';
 import { interpolate, useI18n } from '../i18n';
 import { getBrandFaviconPngDataUri } from '../components/common/BrandIcon';
@@ -265,6 +264,8 @@ interface ChatContextValue {
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
+const SessionContext = createContext<MatrixSession | null>(null);
+const OpenLightboxContext = createContext<(item: LightboxItem) => void>(() => {});
 
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { resolvedTheme, accentPalette } = useTheme();
@@ -670,15 +671,6 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             activeRoomId: activeRoomIdRef.current,
             isWindowVisible: document.visibilityState !== 'hidden',
           };
-          const mergedRooms = mergeSyncIntoRooms(
-            prevSnapshot,
-            res,
-            session.userId,
-            directRoomIdsRef.current,
-            decryptedLookup,
-            cryptoStateRef.current,
-            mergeOptions,
-          );
 
           setRooms((prev) =>
             mergeSyncIntoRooms(
@@ -735,7 +727,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 }
 
                 const latest = incoming[incoming.length - 1];
-                const room = mergedRooms[roomId];
+                const room = prevSnapshot[roomId];
                 const senderName =
                   room?.members[latest.senderId]?.displayName ||
                   formatMatrixLocalpart(latest.senderId);
@@ -782,24 +774,41 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             // Newly arrived room invites
             if (res.rooms?.invite) {
-              for (const roomId of Object.keys(res.rooms.invite)) {
+              for (const [roomId, invitedPayload] of Object.entries(res.rooms.invite)) {
                 if (prevSnapshot[roomId]?.membership === 'invite') continue;
                 const inviteKey = `invite:${roomId}`;
                 if (notifiedEventIdsRef.current.has(inviteKey)) continue;
                 notifiedEventIdsRef.current.add(inviteKey);
 
-                const invitedRoom = mergedRooms[roomId];
-                const inviterName = invitedRoom?.inviterId
-                  ? invitedRoom.members[invitedRoom.inviterId]?.displayName ||
-                    formatMatrixLocalpart(invitedRoom.inviterId)
-                  : curT.common.unknownUser;
+                const inviteEvents = invitedPayload.invite_state?.events || [];
+                const nameEv = inviteEvents.find((ev) => ev.type === 'm.room.name');
+                const aliasEv = inviteEvents.find((ev) => ev.type === 'm.room.canonical_alias');
+                const selfInviteEv = inviteEvents.find(
+                  (ev) => ev.type === 'm.room.member' && ev.state_key === session.userId,
+                );
+                const inviterId = selfInviteEv?.sender;
+                const inviterMemberEv = inviterId
+                  ? inviteEvents.find(
+                      (ev) => ev.type === 'm.room.member' && ev.state_key === inviterId,
+                    )
+                  : undefined;
+
+                const inviterDisplayName =
+                  typeof inviterMemberEv?.content?.displayname === 'string' &&
+                  inviterMemberEv.content.displayname.trim()
+                    ? inviterMemberEv.content.displayname.trim()
+                    : inviterId
+                      ? formatMatrixLocalpart(inviterId)
+                      : curT.common.unknownUser;
                 const roomLabel =
-                  invitedRoom?.name || invitedRoom?.canonicalAlias || curT.common.unnamedRoom;
+                  (typeof nameEv?.content?.name === 'string' && nameEv.content.name.trim()) ||
+                  (typeof aliasEv?.content?.alias === 'string' && aliasEv.content.alias.trim()) ||
+                  curT.common.unnamedRoom;
 
                 showBrowserNotification({
                   title: curT.notifications.inviteTitle,
                   body: interpolate(curT.notifications.inviteBody, {
-                    sender: inviterName,
+                    sender: inviterDisplayName,
                     room: roomLabel,
                   }),
                   icon,
@@ -834,6 +843,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     void (async () => {
       try {
+        const { MatrixCryptoManager } = await import('../api/matrix/crypto');
         const manager = await MatrixCryptoManager.create(session, (updatedRoomIds) => {
           void retryUndecryptedRooms(updatedRoomIds);
         });
@@ -871,55 +881,63 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [session]);
 
-  // Automatically send read receipts and clear unread counter when viewing the active joined room
+  const markActiveRoomRead = useCallback(() => {
+    if (!session || !activeRoomId) return;
+    if (document.visibilityState === 'hidden') return;
+    const room = roomsRef.current[activeRoomId];
+    if (!room || room.membership !== 'join') return;
+
+    if (room.unreadCount > 0 || room.highlightCount > 0) {
+      setRooms((prev) => {
+        const cur = prev[activeRoomId];
+        if (!cur || (cur.unreadCount === 0 && cur.highlightCount === 0)) return prev;
+        return {
+          ...prev,
+          [activeRoomId]: {
+            ...cur,
+            unreadCount: 0,
+            highlightCount: 0,
+          },
+        };
+      });
+    }
+
+    const latestConfirmed = [...room.messages]
+      .reverse()
+      .find(
+        (m) =>
+          m.status === 'sent' &&
+          !m.id.startsWith('cw_') &&
+          m.senderId !== session.userId,
+      );
+    if (!latestConfirmed) return;
+    if (lastReadSentRef.current[activeRoomId] === latestConfirmed.id) return;
+
+    lastReadSentRef.current[activeRoomId] = latestConfirmed.id;
+    void sendReadReceipt(session, activeRoomId, latestConfirmed.id).catch(() => {
+      // Non-fatal
+    });
+  }, [session, activeRoomId]);
+
+  const activeRoom = activeRoomId ? rooms[activeRoomId] : undefined;
+  const activeLastMsgId = activeRoom?.messages[activeRoom.messages.length - 1]?.id;
+  const activeUnreadCount = activeRoom?.unreadCount ?? 0;
+
+  // Send read receipts whenever active room receives a new message or unread marker
+  useEffect(() => {
+    markActiveRoomRead();
+  }, [markActiveRoomRead, activeLastMsgId, activeUnreadCount]);
+
+  // Attach focus/visibility listeners once per active room instead of on every message tick
   useEffect(() => {
     if (!session || !activeRoomId) return;
-
-    const markActiveRoomRead = () => {
-      if (document.visibilityState === 'hidden') return;
-      const room = roomsRef.current[activeRoomId];
-      if (!room || room.membership !== 'join') return;
-
-      if (room.unreadCount > 0 || room.highlightCount > 0) {
-        setRooms((prev) => {
-          const cur = prev[activeRoomId];
-          if (!cur || (cur.unreadCount === 0 && cur.highlightCount === 0)) return prev;
-          return {
-            ...prev,
-            [activeRoomId]: {
-              ...cur,
-              unreadCount: 0,
-              highlightCount: 0,
-            },
-          };
-        });
-      }
-
-      const latestConfirmed = [...room.messages]
-        .reverse()
-        .find(
-          (m) =>
-            m.status === 'sent' &&
-            !m.id.startsWith('cw_') &&
-            m.senderId !== session.userId,
-        );
-      if (!latestConfirmed) return;
-      if (lastReadSentRef.current[activeRoomId] === latestConfirmed.id) return;
-
-      lastReadSentRef.current[activeRoomId] = latestConfirmed.id;
-      void sendReadReceipt(session, activeRoomId, latestConfirmed.id).catch(() => {
-        // Non-fatal
-      });
-    };
-
-    markActiveRoomRead();
     window.addEventListener('focus', markActiveRoomRead);
     document.addEventListener('visibilitychange', markActiveRoomRead);
     return () => {
       window.removeEventListener('focus', markActiveRoomRead);
       document.removeEventListener('visibilitychange', markActiveRoomRead);
     };
-  }, [session, activeRoomId, rooms]);
+  }, [session, activeRoomId, markActiveRoomRead]);
 
   const signInWithPassword = useCallback(
     async (serverInput: string, username: string, password: string) => {
@@ -1247,6 +1265,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           if (!crypto || crypto.isClosed()) {
             throw new Error('Matrix E2EE engine is not ready');
           }
+          const { encryptMediaAttachment } = await import('../api/matrix/crypto');
           const { encryptedFile, encryptionInfo } = await encryptMediaAttachment(file);
           fileToUpload = encryptedFile;
 
@@ -1938,6 +1957,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session],
   );
 
+  const closeLightbox = useCallback(() => setLightboxItem(null), []);
+
   const value = useMemo<ChatContextValue>(
     () => ({
       session,
@@ -1965,7 +1986,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       selectRoom,
       setReplyToMessage,
       openLightbox: setLightboxItem,
-      closeLightbox: () => setLightboxItem(null),
+      closeLightbox,
       pushToast,
       dismissToast,
       sendText,
@@ -2009,6 +2030,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       signOut,
       reconnectSync,
       selectRoom,
+      closeLightbox,
       pushToast,
       dismissToast,
       sendText,
@@ -2030,8 +2052,22 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     ],
   );
 
-  return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;
+  return (
+    <SessionContext.Provider value={session}>
+      <OpenLightboxContext.Provider value={setLightboxItem}>
+        <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+      </OpenLightboxContext.Provider>
+    </SessionContext.Provider>
+  );
 };
+
+export function useSession(): MatrixSession | null {
+  return useContext(SessionContext);
+}
+
+export function useOpenLightbox(): (item: LightboxItem) => void {
+  return useContext(OpenLightboxContext);
+}
 
 export function useChat(): ChatContextValue {
   const ctx = useContext(ChatContext);

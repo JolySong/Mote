@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Loader2, Paperclip, Scissors, SendHorizontal, Users, X } from 'lucide-react';
+import { CornerUpLeft, Paperclip, SendHorizontal, Users, X } from 'lucide-react';
 import type {
   ChatRoom,
   MessageMentionTarget,
@@ -10,9 +10,7 @@ import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { useTypingNotifier } from '../../hooks/useTypingNotifier';
-import { type CapturedScreenFrame, captureScreenFrame } from '../../utils/screenshot';
 import { Avatar } from '../common/Avatar';
-import { ScreenshotCropModal } from '../modals/ScreenshotCropModal';
 import { AttachmentTray } from './AttachmentTray';
 
 interface ComposerProps {
@@ -72,14 +70,11 @@ export const Composer: React.FC<ComposerProps> = ({
   onClearAttachments,
   onPaste,
 }) => {
-  const { session, replyToMessage, setReplyToMessage, sendText, sendAttachments, pushToast } =
-    useChat();
+  const { session, replyToMessage, setReplyToMessage, sendText, sendAttachments } = useChat();
   const { t } = useI18n();
   const [text, setText] = useState('');
   const [activeMention, setActiveMention] = useState<ActiveMentionToken | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
-  const [capturingScreen, setCapturingScreen] = useState(false);
-  const [capturedFrame, setCapturedFrame] = useState<CapturedScreenFrame | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -89,15 +84,6 @@ export const Composer: React.FC<ComposerProps> = ({
   const lastCompositionEndRef = useRef(0);
 
   const { notifyTyping, stopTyping } = useTypingNotifier(session, room.roomId);
-
-  // Clean up captured screenshot object URL on change/unmount
-  useEffect(() => {
-    return () => {
-      if (capturedFrame) {
-        URL.revokeObjectURL(capturedFrame.objectUrl);
-      }
-    };
-  }, [capturedFrame]);
 
   // Reset mention tracking when switching rooms
   useEffect(() => {
@@ -221,33 +207,6 @@ export const Composer: React.FC<ComposerProps> = ({
       if (!el) return;
       el.focus();
       el.setSelectionRange(nextCursor, nextCursor);
-    });
-  };
-
-  const handleStartScreenshot = async () => {
-    if (capturingScreen) return;
-    setCapturingScreen(true);
-    try {
-      const result = await captureScreenFrame();
-      if (result.status === 'captured') {
-        setCapturedFrame(result.frame);
-      } else if (result.status === 'unsupported') {
-        pushToast('info', t.composer.screenshotUnsupported);
-      } else if (result.status === 'policy-blocked') {
-        pushToast('info', t.composer.screenshotPolicyBlocked);
-      } else if (result.status === 'error') {
-        pushToast('error', t.composer.screenshotFailed);
-      }
-    } finally {
-      setCapturingScreen(false);
-    }
-  };
-
-  const handleConfirmScreenshot = (file: File) => {
-    setCapturedFrame(null);
-    onAddFiles([file]);
-    window.requestAnimationFrame(() => {
-      textareaRef.current?.focus();
     });
   };
 
@@ -514,21 +473,6 @@ export const Composer: React.FC<ComposerProps> = ({
               <Paperclip className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <button
-              type="button"
-              disabled={capturingScreen}
-              onClick={() => void handleStartScreenshot()}
-              title={t.composer.screenshot}
-              aria-label={t.composer.screenshot}
-              className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors disabled:opacity-50 shrink-0"
-            >
-              {capturingScreen ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              ) : (
-                <Scissors className="h-4 w-4" aria-hidden="true" />
-              )}
-            </button>
-
             <textarea
               ref={textareaRef}
               rows={1}
@@ -603,12 +547,6 @@ export const Composer: React.FC<ComposerProps> = ({
           </div>
         </div>
       </div>
-
-      <ScreenshotCropModal
-        frame={capturedFrame}
-        onCancel={() => setCapturedFrame(null)}
-        onConfirm={handleConfirmScreenshot}
-      />
     </div>
   );
 };

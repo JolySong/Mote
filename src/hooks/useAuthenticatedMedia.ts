@@ -1,6 +1,11 @@
 import { useEffect, useState } from 'react';
 import type { MatrixEncryptedFile, MatrixSession } from '../types';
-import { resolveAuthenticatedMediaUrl, resolveEncryptedMediaUrl } from '../api/matrix';
+import {
+  peekCachedAuthenticatedMediaUrl,
+  peekCachedEncryptedMediaUrl,
+  resolveAuthenticatedMediaUrl,
+  resolveEncryptedMediaUrl,
+} from '../api/matrix';
 
 interface UseAuthenticatedMediaOptions {
   thumbnail?: { width: number; height: number; method?: 'crop' | 'scale' };
@@ -16,27 +21,47 @@ export function useAuthenticatedMedia(
 ) {
   const encryptedFile = options?.encryptedFile;
   const mimeType = options?.mimeType;
+  const fallbackUrl = options?.fallbackUrl;
   const effectiveMxc = encryptedFile?.url || mxcUrl;
-
-  const [url, setUrl] = useState<string | null>(options?.fallbackUrl || null);
-  const [loading, setLoading] = useState<boolean>(Boolean(effectiveMxc && !options?.fallbackUrl));
-  const [error, setError] = useState<boolean>(false);
-
   const thumbW = options?.thumbnail?.width;
   const thumbH = options?.thumbnail?.height;
   const thumbMethod = options?.thumbnail?.method;
 
+  const syncCachedUrl =
+    session && effectiveMxc
+      ? encryptedFile
+        ? peekCachedEncryptedMediaUrl(session, encryptedFile, mimeType)
+        : peekCachedAuthenticatedMediaUrl(
+            session,
+            effectiveMxc,
+            thumbW && thumbH ? { width: thumbW, height: thumbH, method: thumbMethod } : undefined,
+          )
+      : null;
+
+  const initialUrl = syncCachedUrl || fallbackUrl || null;
+  const [url, setUrl] = useState<string | null>(initialUrl);
+  const [loading, setLoading] = useState<boolean>(Boolean(effectiveMxc && !initialUrl));
+  const [error, setError] = useState<boolean>(false);
+
   useEffect(() => {
-    if (options?.fallbackUrl && !effectiveMxc) {
-      setUrl(options.fallbackUrl);
+    if (syncCachedUrl) {
+      setUrl(syncCachedUrl);
+      setLoading(false);
+      setError(false);
+      return;
+    }
+
+    if (fallbackUrl && !effectiveMxc) {
+      setUrl(fallbackUrl);
       setLoading(false);
       setError(false);
       return;
     }
 
     if (!session || !effectiveMxc) {
-      setUrl(options?.fallbackUrl || null);
+      setUrl(fallbackUrl || null);
       setLoading(false);
+      setError(false);
       return;
     }
 
@@ -68,7 +93,17 @@ export function useAuthenticatedMedia(
     return () => {
       cancelled = true;
     };
-  }, [session, effectiveMxc, encryptedFile, mimeType, options?.fallbackUrl, thumbW, thumbH, thumbMethod]);
+  }, [
+    session,
+    effectiveMxc,
+    encryptedFile,
+    mimeType,
+    fallbackUrl,
+    thumbW,
+    thumbH,
+    thumbMethod,
+    syncCachedUrl,
+  ]);
 
-  return { url, loading, error };
+  return { url: syncCachedUrl || url, loading: syncCachedUrl ? false : loading, error };
 }

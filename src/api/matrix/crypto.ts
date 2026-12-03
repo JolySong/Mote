@@ -56,11 +56,6 @@ function buildCryptoStoreName(session: MatrixSession): string {
   return `cw_crypto_${safeHost}_${safeUser}_${safeDevice}`;
 }
 
-export function formatKeyFingerprint(base64Key?: string): string {
-  if (!base64Key) return '';
-  return base64Key.replace(/(.{4})/g, '$1 ').trim();
-}
-
 export type DecryptEventResult =
   | { ok: true; decryptedEvent: MatrixTimelineEvent }
   | { ok: false; error: string };

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { useChat } from '../../store/chatStore';
+import { useSession } from '../../store/chatStore';
 import { useAuthenticatedMedia } from '../../hooks/useAuthenticatedMedia';
 
 const AVATAR_TONES = [
@@ -52,8 +52,8 @@ const THUMB_PX: Record<NonNullable<AvatarProps['size']>, number> = {
   xl: 128,
 };
 
-export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }) => {
-  const { session } = useChat();
+const AvatarBase: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }) => {
+  const session = useSession();
   const [imgFailed, setImgFailed] = useState(false);
   const px = THUMB_PX[size];
 
@@ -65,7 +65,10 @@ export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }
     setImgFailed(false);
   }, [mxcUrl, url]);
 
-  const toneClass = useMemo(() => AVATAR_TONES[hashSeed(id || label) % AVATAR_TONES.length], [id, label]);
+  const toneClass = useMemo(
+    () => AVATAR_TONES[hashSeed(id || label) % AVATAR_TONES.length],
+    [id, label],
+  );
   const initials = useMemo(() => getInitials(label), [label]);
 
   if (url && !imgFailed) {
@@ -73,6 +76,8 @@ export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }
       <img
         src={url}
         alt={label}
+        loading="lazy"
+        decoding="async"
         referrerPolicy="no-referrer"
         onError={() => setImgFailed(true)}
         className={`${SIZE_CLASSES[size]} shrink-0 object-cover border border-slate-200/80 dark:border-slate-700/80`}
@@ -89,3 +94,5 @@ export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }
     </div>
   );
 };
+
+export const Avatar = React.memo(AvatarBase);

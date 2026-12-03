@@ -108,6 +108,11 @@ export interface DirectoryUser {
   avatarMxcUrl?: string;
 }
 
+export interface ReadReceiptEntry {
+  userId: string;
+  ts: number;
+}
+
 export interface ChatRoom {
   roomId: string;
   name: string;
@@ -124,7 +129,7 @@ export interface ChatRoom {
   messages: ChatMessage[];
   typingUserIds: string[];
   /** Map of eventId -> list of userIds who read up to this event */
-  readReceipts: Record<string, Array<{ userId: string; ts: number }>>;
+  readReceipts: Record<string, ReadReceiptEntry[]>;
   unreadCount: number;
   highlightCount: number;
   prevBatch?: string;

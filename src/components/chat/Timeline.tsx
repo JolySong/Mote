@@ -1,8 +1,10 @@
 import React, { useMemo } from 'react';
 import { ArrowDown, Loader2, MessageSquare, NotebookPen } from 'lucide-react';
 import type { ChatMessage, ChatRoom } from '../../types';
+import { formatMatrixLocalpart } from '../../api/matrix';
 import { formatDateDivider, useI18n } from '../../i18n';
 import { useAutoscroll } from '../../hooks/useAutoscroll';
+import { useSession } from '../../store/chatStore';
 import { MessageCard } from './MessageCard';
 
 interface TimelineProps {
@@ -20,7 +22,7 @@ function getDayKey(ts: number): string {
   return `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
 }
 
-export const Timeline: React.FC<TimelineProps> = ({
+const TimelineBase: React.FC<TimelineProps> = ({
   room,
   selfUserId,
   isPersonalNotes = false,
@@ -29,6 +31,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   onRemoveFailed,
   onLoadEarlier,
 }) => {
+  const session = useSession();
   const { locale, t } = useI18n();
   const { containerRef, isNearBottom, handleScroll, scrollToBottom } = useAutoscroll(
     room.roomId,
@@ -112,6 +115,17 @@ export const Timeline: React.FC<TimelineProps> = ({
                 prev!.senderId === msg.senderId &&
                 msg.timestamp - prev!.timestamp < 5 * 60 * 1000;
 
+              const senderMember = room.members[msg.senderId];
+              const senderName =
+                senderMember?.displayName || formatMatrixLocalpart(msg.senderId);
+              const repliedMessage = msg.replyToEventId
+                ? messageById.get(msg.replyToEventId)
+                : undefined;
+              const repliedSenderName = repliedMessage
+                ? room.members[repliedMessage.senderId]?.displayName ||
+                  formatMatrixLocalpart(repliedMessage.senderId)
+                : undefined;
+
               return (
                 <React.Fragment key={msg.txnId || msg.id}>
                   {showDateDivider && (
@@ -126,12 +140,17 @@ export const Timeline: React.FC<TimelineProps> = ({
 
                   <MessageCard
                     message={msg}
-                    room={room}
+                    senderName={senderName}
+                    senderAvatarMxcUrl={senderMember?.avatarMxcUrl}
+                    selfUserId={selfUserId}
+                    selfDisplayName={session?.displayName}
+                    selfAvatarMxcUrl={session?.avatarMxcUrl}
+                    roomMembers={room.members}
+                    rawReceipts={room.readReceipts[msg.id]}
                     isOwn={msg.senderId === selfUserId}
                     isGroupedWithPrev={isGroupedWithPrev}
-                    repliedMessage={
-                      msg.replyToEventId ? messageById.get(msg.replyToEventId) : undefined
-                    }
+                    repliedMessage={repliedMessage}
+                    repliedSenderName={repliedSenderName}
                     onReply={onReply}
                     onRetry={onRetry}
                     onRemoveFailed={onRemoveFailed}
@@ -157,3 +176,5 @@ export const Timeline: React.FC<TimelineProps> = ({
     </div>
   );
 };
+
+export const Timeline = React.memo(TimelineBase);

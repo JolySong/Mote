@@ -354,20 +354,29 @@ export function mergeSyncIntoRooms(
   deviceKeyStatus: RoomEncryptionState['deviceKeyStatus'] = 'ready',
   options?: MergeSyncOptions,
 ): Record<string, ChatRoom> {
-  const nextRooms: Record<string, ChatRoom> = { ...prevRooms };
+  let nextRooms: Record<string, ChatRoom> = prevRooms;
+  const ensureClonedRooms = () => {
+    if (nextRooms === prevRooms) {
+      nextRooms = { ...prevRooms };
+    }
+    return nextRooms;
+  };
 
   // Remove rooms we left
   if (sync.rooms?.leave) {
     for (const leftId of Object.keys(sync.rooms.leave)) {
-      delete nextRooms[leftId];
+      if (leftId in nextRooms) {
+        delete ensureClonedRooms()[leftId];
+      }
     }
   }
 
   // Handle invites
   if (sync.rooms?.invite) {
     for (const [roomId, invited] of Object.entries(sync.rooms.invite)) {
-      const base = nextRooms[roomId]
-        ? { ...nextRooms[roomId], members: { ...nextRooms[roomId].members } }
+      const prevRoom = nextRooms[roomId];
+      const base = prevRoom
+        ? { ...prevRoom, members: { ...prevRoom.members } }
         : createEmptyRoom(roomId, 'invite');
       base.membership = 'invite';
       for (const ev of invited.invite_state?.events || []) {
@@ -378,7 +387,7 @@ export function mergeSyncIntoRooms(
       }
       base.name = resolveRoomDisplayName(base, selfUserId);
       base.lastActivityTs = base.lastActivityTs || Date.now();
-      nextRooms[roomId] = base;
+      ensureClonedRooms()[roomId] = base;
     }
   }
 
@@ -386,12 +395,26 @@ export function mergeSyncIntoRooms(
   if (sync.rooms?.join) {
     for (const [roomId, joined] of Object.entries(sync.rooms.join)) {
       const existing = nextRooms[roomId];
+      const stateEvents = joined.state?.events || [];
+      const timelineEvents = joined.timeline?.events || [];
+      const ephemeralEvents = joined.ephemeral?.events || [];
+
+      const hasMemberChanges =
+        !existing ||
+        stateEvents.some((ev) => ev.type === 'm.room.member') ||
+        timelineEvents.some((ev) => ev.type === 'm.room.member' && ev.state_key !== undefined);
+      const hasReceiptEvents = ephemeralEvents.some((ev) => ev.type === 'm.receipt');
+      const hasEncryptionEvent =
+        !existing ||
+        stateEvents.some((ev) => ev.type === 'm.room.encryption') ||
+        timelineEvents.some((ev) => ev.type === 'm.room.encryption' && ev.state_key !== undefined);
+
       const room: ChatRoom = existing
         ? {
             ...existing,
-            members: { ...existing.members },
-            readReceipts: { ...existing.readReceipts },
-            encryption: { ...existing.encryption },
+            members: hasMemberChanges ? { ...existing.members } : existing.members,
+            readReceipts: hasReceiptEvents ? { ...existing.readReceipts } : existing.readReceipts,
+            encryption: hasEncryptionEvent ? { ...existing.encryption } : existing.encryption,
           }
         : createEmptyRoom(roomId, 'join');
 
@@ -399,14 +422,14 @@ export function mergeSyncIntoRooms(
       room.isDirect = directRoomIds.has(roomId);
 
       // Apply state events
-      for (const ev of joined.state?.events || []) {
+      for (const ev of stateEvents) {
         applyStateEvent(room, ev, deviceKeyStatus);
       }
 
       // Apply timeline events (both state and messages)
       const incomingMessages: ChatMessage[] = [];
       const redactedIds = new Set<string>();
-      for (const ev of joined.timeline?.events || []) {
+      for (const ev of timelineEvents) {
         if (ev.state_key !== undefined) {
           applyStateEvent(room, ev as unknown as MatrixStateEvent, deviceKeyStatus);
         }
@@ -420,15 +443,17 @@ export function mergeSyncIntoRooms(
         }
       }
 
-      const existingIds = new Set((existing?.messages || []).map((m) => m.id));
       let newIncomingFromOthers = 0;
       let hasNewSelfMessage = false;
-      for (const msg of incomingMessages) {
-        if (existingIds.has(msg.id)) continue;
-        if (msg.senderId === selfUserId) {
-          hasNewSelfMessage = true;
-        } else if (msg.type !== 'redacted') {
-          newIncomingFromOthers += 1;
+      if (incomingMessages.length > 0) {
+        const existingIds = new Set((existing?.messages || []).map((m) => m.id));
+        for (const msg of incomingMessages) {
+          if (existingIds.has(msg.id)) continue;
+          if (msg.senderId === selfUserId) {
+            hasNewSelfMessage = true;
+          } else if (msg.type !== 'redacted') {
+            newIncomingFromOthers += 1;
+          }
         }
       }
 
@@ -444,17 +469,23 @@ export function mergeSyncIntoRooms(
       const joinedCount = joined.summary?.['m.joined_member_count'];
       if (typeof joinedCount === 'number') {
         room.memberCount = joinedCount;
-      } else {
-        const activeMembers = Object.values(room.members).filter((m) => m.membership === 'join');
-        if (activeMembers.length > 0) {
-          room.memberCount = Math.max(room.memberCount, activeMembers.length);
+      } else if (hasMemberChanges) {
+        let activeCount = 0;
+        for (const m of Object.values(room.members)) {
+          if (m.membership === 'join') activeCount += 1;
+        }
+        if (activeCount > 0) {
+          room.memberCount = Math.max(room.memberCount, activeCount);
         }
       }
 
-      room.name = resolveRoomDisplayName(room, selfUserId, joined.summary?.['m.heroes']);
+      if (!existing || hasMemberChanges || stateEvents.length > 0 || joined.summary?.['m.heroes']) {
+        room.name = resolveRoomDisplayName(room, selfUserId, joined.summary?.['m.heroes']);
+      }
 
       // Ephemeral events: typing & read receipts
-      const selfReceiptReceived = applyEphemeralEvents(room, joined, selfUserId);
+      const selfReceiptReceived =
+        ephemeralEvents.length > 0 ? applyEphemeralEvents(room, joined, selfUserId) : false;
 
       // Unread notifications (combine server counters with reliable client-side incoming message tracking)
       const serverNotifCount =
@@ -506,15 +537,38 @@ export function mergeSyncIntoRooms(
         room.lastActivityTs = Math.max(room.lastActivityTs, lastMsg.timestamp);
       }
 
-      nextRooms[roomId] = room;
+      // Skip replacing room reference if nothing materially changed
+      const roomUnchanged =
+        Boolean(existing) &&
+        room.membership === existing.membership &&
+        room.isDirect === existing.isDirect &&
+        room.name === existing.name &&
+        room.topic === existing.topic &&
+        room.avatarMxcUrl === existing.avatarMxcUrl &&
+        room.canonicalAlias === existing.canonicalAlias &&
+        room.joinRule === existing.joinRule &&
+        room.memberCount === existing.memberCount &&
+        room.members === existing.members &&
+        room.encryption === existing.encryption &&
+        room.messages === existing.messages &&
+        room.typingUserIds === existing.typingUserIds &&
+        room.readReceipts === existing.readReceipts &&
+        room.unreadCount === existing.unreadCount &&
+        room.highlightCount === existing.highlightCount &&
+        room.prevBatch === existing.prevBatch &&
+        room.lastActivityTs === existing.lastActivityTs;
+
+      if (!roomUnchanged) {
+        ensureClonedRooms()[roomId] = room;
+      }
     }
   }
 
-  // Update direct flags across all rooms if m.direct changed
+  // Update direct flags across all rooms only when an account_data m.direct change occurred or a flag differs
   for (const roomId of Object.keys(nextRooms)) {
     const isDirect = directRoomIds.has(roomId);
     if (nextRooms[roomId].isDirect !== isDirect) {
-      nextRooms[roomId] = { ...nextRooms[roomId], isDirect };
+      ensureClonedRooms()[roomId] = { ...nextRooms[roomId], isDirect };
     }
   }
 
@@ -535,7 +589,12 @@ function applyEphemeralEvents(
             (id): id is string => typeof id === 'string' && id !== selfUserId,
           )
         : [];
-      room.typingUserIds = userIds;
+      const sameTyping =
+        userIds.length === room.typingUserIds.length &&
+        userIds.every((id, idx) => room.typingUserIds[idx] === id);
+      if (!sameTyping) {
+        room.typingUserIds = userIds;
+      }
     } else if (ep.type === 'm.receipt' && ep.content) {
       for (const [eventId, receiptTypes] of Object.entries(ep.content)) {
         const typesObj = receiptTypes as Record<string, unknown> | undefined;

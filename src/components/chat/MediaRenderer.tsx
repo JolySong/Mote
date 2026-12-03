@@ -9,7 +9,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import type { ChatMessage } from '../../types';
-import { useChat } from '../../store/chatStore';
+import { useOpenLightbox, useSession } from '../../store/chatStore';
 import { useAuthenticatedMedia } from '../../hooks/useAuthenticatedMedia';
 import { formatFileSize, useI18n } from '../../i18n';
 
@@ -17,8 +17,9 @@ interface MediaRendererProps {
   message: ChatMessage;
 }
 
-export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
-  const { session, openLightbox } = useChat();
+const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
+  const session = useSession();
+  const openLightbox = useOpenLightbox();
   const { t } = useI18n();
   const [imgBroken, setImgBroken] = useState(false);
 
@@ -100,6 +101,8 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
               <img
                 src={url}
                 alt={hasCaption ? message.body : filename}
+                loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 onError={() => setImgBroken(true)}
                 className="block max-h-80 max-w-full w-auto h-auto rounded-xl object-contain"
@@ -282,3 +285,5 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
 
   return null;
 };
+
+export const MediaRenderer = React.memo(MediaRendererBase);

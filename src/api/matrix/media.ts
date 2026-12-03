@@ -6,7 +6,6 @@ import type {
   PendingAttachment,
 } from '../../types';
 import { MatrixApiError } from './client';
-import { decryptMediaAttachmentBytes } from './crypto';
 
 export const MAX_UPLOAD_BYTES = 50 * 1024 * 1024; // 50 MB
 export const MAX_ATTACHMENTS_PER_SEND = 6;
@@ -156,9 +155,48 @@ export function uploadMediaWithProgress(
 }
 
 // LRU ObjectURL cache for authenticated Matrix media downloads (v1.11 + v3 fallback)
-const MAX_MEDIA_CACHE = 180;
+const MAX_MEDIA_CACHE = 260;
 const mediaObjectUrlCache = new Map<string, string>();
 const inFlightMedia = new Map<string, Promise<string>>();
+
+function buildMediaCacheKey(
+  homeserverUrl: string,
+  mxcUrl: string,
+  thumbnail?: { width: number; height: number; method?: 'crop' | 'scale' },
+): string {
+  return thumbnail
+    ? `${homeserverUrl}|${mxcUrl}|${thumbnail.width}x${thumbnail.height}|${thumbnail.method || 'scale'}`
+    : `${homeserverUrl}|${mxcUrl}|full`;
+}
+
+function buildEncryptedMediaCacheKey(
+  homeserverUrl: string,
+  encryptedFile: MatrixEncryptedFile,
+  mimeType?: string,
+): string {
+  const hashPart = encryptedFile.hashes?.sha256 || encryptedFile.iv;
+  return `${homeserverUrl}|enc|${encryptedFile.url}|${hashPart}|${mimeType || ''}`;
+}
+
+export function peekCachedAuthenticatedMediaUrl(
+  session: MatrixSession | null,
+  mxcUrl?: string,
+  thumbnail?: { width: number; height: number; method?: 'crop' | 'scale' },
+): string | null {
+  if (!session || !mxcUrl) return null;
+  const cacheKey = buildMediaCacheKey(session.homeserverUrl, mxcUrl, thumbnail);
+  return mediaObjectUrlCache.get(cacheKey) || null;
+}
+
+export function peekCachedEncryptedMediaUrl(
+  session: MatrixSession | null,
+  encryptedFile?: MatrixEncryptedFile,
+  mimeType?: string,
+): string | null {
+  if (!session || !encryptedFile) return null;
+  const cacheKey = buildEncryptedMediaCacheKey(session.homeserverUrl, encryptedFile, mimeType);
+  return mediaObjectUrlCache.get(cacheKey) || null;
+}
 
 export function clearMediaObjectUrlCache(): void {
   for (const url of mediaObjectUrlCache.values()) {
@@ -178,9 +216,7 @@ export async function resolveAuthenticatedMediaUrl(
     throw new Error('Invalid MXC URI');
   }
 
-  const cacheKey = thumbnail
-    ? `${session.homeserverUrl}|${mxcUrl}|${thumbnail.width}x${thumbnail.height}|${thumbnail.method || 'scale'}`
-    : `${session.homeserverUrl}|${mxcUrl}|full`;
+  const cacheKey = buildMediaCacheKey(session.homeserverUrl, mxcUrl, thumbnail);
 
   const cached = mediaObjectUrlCache.get(cacheKey);
   if (cached) {
@@ -272,8 +308,7 @@ export async function resolveEncryptedMediaUrl(
     throw new Error('Invalid encrypted MXC URI');
   }
 
-  const hashPart = encryptedFile.hashes?.sha256 || encryptedFile.iv;
-  const cacheKey = `${session.homeserverUrl}|enc|${encryptedFile.url}|${hashPart}|${mimeType || ''}`;
+  const cacheKey = buildEncryptedMediaCacheKey(session.homeserverUrl, encryptedFile, mimeType);
 
   const cached = mediaObjectUrlCache.get(cacheKey);
   if (cached) {
@@ -322,6 +357,7 @@ export async function resolveEncryptedMediaUrl(
       throw lastError || new Error('Encrypted media download failed');
     }
 
+    const { decryptMediaAttachmentBytes } = await import('./crypto');
     const plainBytes = await decryptMediaAttachmentBytes(cipherBytes, encryptedFile);
     const ownedBuffer = new Uint8Array(plainBytes.byteLength);
     ownedBuffer.set(plainBytes);

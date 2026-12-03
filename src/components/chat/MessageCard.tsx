@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -9,36 +9,48 @@ import {
   RotateCcw,
   Trash2,
 } from 'lucide-react';
-import type { ChatMessage, ChatRoom } from '../../types';
+import type { ChatMessage, ReadReceiptEntry, RoomMember } from '../../types';
 import { formatClockTime, interpolate, useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
-import { useChat } from '../../store/chatStore';
 import { Avatar } from '../common/Avatar';
 import { MessageContent } from './MessageContent';
 import { MediaRenderer } from './MediaRenderer';
 
 interface MessageCardProps {
   message: ChatMessage;
-  room: ChatRoom;
+  senderName: string;
+  senderAvatarMxcUrl?: string;
+  selfUserId: string;
+  selfDisplayName?: string;
+  selfAvatarMxcUrl?: string;
+  roomMembers: Record<string, RoomMember>;
+  rawReceipts?: ReadReceiptEntry[];
   isOwn: boolean;
   isGroupedWithPrev: boolean;
   repliedMessage?: ChatMessage;
+  repliedSenderName?: string;
   onReply: (message: ChatMessage) => void;
   onRetry: (messageId: string) => void;
   onRemoveFailed: (messageId: string) => void;
 }
 
-export const MessageCard: React.FC<MessageCardProps> = ({
+const MessageCardBase: React.FC<MessageCardProps> = ({
   message,
-  room,
+  senderName,
+  senderAvatarMxcUrl,
+  selfUserId,
+  selfDisplayName,
+  selfAvatarMxcUrl,
+  roomMembers,
+  rawReceipts,
   isOwn,
   isGroupedWithPrev,
   repliedMessage,
+  repliedSenderName,
   onReply,
   onRetry,
   onRemoveFailed,
 }) => {
-  const { session } = useChat();
   const { locale, t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -81,11 +93,10 @@ export const MessageCard: React.FC<MessageCardProps> = ({
     setContextMenu({ x: clampedX, y: clampedY, selectedText });
   };
 
-  const member = room.members[message.senderId];
-  const senderName = member?.displayName || formatMatrixLocalpart(message.senderId);
-  const receipts = (room.readReceipts[message.id] || []).filter(
-    (r) => r.userId !== message.senderId,
-  );
+  const receipts = useMemo(() => {
+    if (!rawReceipts || rawReceipts.length === 0) return [];
+    return rawReceipts.filter((r) => r.userId !== message.senderId);
+  }, [rawReceipts, message.senderId]);
 
   const isMediaOrEncrypted =
     message.type === 'encrypted' ||
@@ -125,10 +136,6 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
   const renderReplySnippet = () => {
     if (!message.replyToEventId) return null;
-    const targetSender = repliedMessage
-      ? room.members[repliedMessage.senderId]?.displayName ||
-        formatMatrixLocalpart(repliedMessage.senderId)
-      : '';
 
     return (
       <div
@@ -140,7 +147,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
       >
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 min-w-0">
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{targetSender || t.chat.replyingTo}</span>
+          <span className="truncate">{repliedSenderName || t.chat.replyingTo}</span>
         </div>
         <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere]">
           {repliedMessage
@@ -156,7 +163,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
   const renderReadReceipts = () => {
     if (receipts.length === 0) return null;
     const firstReader =
-      room.members[receipts[0].userId]?.displayName || formatMatrixLocalpart(receipts[0].userId);
+      roomMembers[receipts[0].userId]?.displayName || formatMatrixLocalpart(receipts[0].userId);
     const label =
       receipts.length === 1
         ? interpolate(t.chat.readBySingle, { name: firstReader })
@@ -173,7 +180,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
       >
         <div className="flex items-center -space-x-1">
           {receipts.slice(0, 3).map((r) => {
-            const m = room.members[r.userId];
+            const m = roomMembers[r.userId];
             return (
               <Avatar
                 key={r.userId}
@@ -192,9 +199,9 @@ export const MessageCard: React.FC<MessageCardProps> = ({
 
   return (
     <article
-      className={`group flex gap-3 min-w-0 max-w-full ${isOwn ? 'justify-end' : 'justify-start'} ${
-        isGroupedWithPrev ? 'mt-1.5' : 'mt-5'
-      }`}
+      className={`group flex gap-3 min-w-0 max-w-full [content-visibility:auto] [contain-intrinsic-size:auto_76px] ${
+        isOwn ? 'justify-end' : 'justify-start'
+      } ${isGroupedWithPrev ? 'mt-1.5' : 'mt-5'}`}
     >
       {/* Left Avatar Slot for Others */}
       {!isOwn && (
@@ -203,7 +210,7 @@ export const MessageCard: React.FC<MessageCardProps> = ({
             <Avatar
               id={message.senderId}
               label={senderName}
-              mxcUrl={member?.avatarMxcUrl}
+              mxcUrl={senderAvatarMxcUrl}
               size="sm"
             />
           )}
@@ -267,8 +274,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({
               <MessageContent
                 body={message.body}
                 isOwn={isOwn}
-                roomMembers={room.members}
-                selfUserId={session?.userId}
+                roomMembers={roomMembers}
+                selfUserId={selfUserId}
                 mentions={message.mentions}
               />
             )}
@@ -378,8 +385,8 @@ export const MessageCard: React.FC<MessageCardProps> = ({
           {!isGroupedWithPrev && (
             <Avatar
               id={message.senderId}
-              label={session?.displayName || senderName}
-              mxcUrl={session?.avatarMxcUrl || member?.avatarMxcUrl}
+              label={selfDisplayName || senderName}
+              mxcUrl={selfAvatarMxcUrl || senderAvatarMxcUrl}
               size="sm"
             />
           )}
@@ -429,3 +436,5 @@ export const MessageCard: React.FC<MessageCardProps> = ({
     </article>
   );
 };
+
+export const MessageCard = React.memo(MessageCardBase);

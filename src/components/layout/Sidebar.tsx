@@ -20,7 +20,7 @@ interface SidebarProps {
   onOpenProfileModal: () => void;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileModal }) => {
+const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileModal }) => {
   const {
     session,
     rooms,
@@ -387,3 +387,5 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfile
     </aside>
   );
 };
+
+export const Sidebar = React.memo(SidebarBase);

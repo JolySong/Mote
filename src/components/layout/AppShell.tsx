@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useCallback, useState } from 'react';
 import { AlertTriangle, CheckCircle2, MessageSquareDashed, X } from 'lucide-react';
 import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
@@ -10,11 +10,22 @@ import { Timeline } from '../chat/Timeline';
 import { TypingIndicator } from '../chat/TypingIndicator';
 import { Composer } from '../chat/Composer';
 import { DropOverlay } from '../chat/DropOverlay';
-import { MediaLightbox } from '../modals/MediaLightbox';
-import { RoomInspector } from '../modals/RoomInspector';
-import { JoinCreateRoomModal } from '../modals/JoinCreateRoomModal';
-import { ProfileSettingsModal } from '../modals/ProfileSettingsModal';
-import { InviteUserModal } from '../modals/InviteUserModal';
+
+const MediaLightbox = lazy(() =>
+  import('../modals/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
+);
+const RoomInspector = lazy(() =>
+  import('../modals/RoomInspector').then((m) => ({ default: m.RoomInspector })),
+);
+const JoinCreateRoomModal = lazy(() =>
+  import('../modals/JoinCreateRoomModal').then((m) => ({ default: m.JoinCreateRoomModal })),
+);
+const ProfileSettingsModal = lazy(() =>
+  import('../modals/ProfileSettingsModal').then((m) => ({ default: m.ProfileSettingsModal })),
+);
+const InviteUserModal = lazy(() =>
+  import('../modals/InviteUserModal').then((m) => ({ default: m.InviteUserModal })),
+);
 
 export const AppShell: React.FC = () => {
   const {
@@ -22,6 +33,7 @@ export const AppShell: React.FC = () => {
     rooms,
     activeRoomId,
     personalNotesRoomId,
+    lightboxItem,
     selectRoom,
     setReplyToMessage,
     retryMessage,
@@ -43,6 +55,13 @@ export const AppShell: React.FC = () => {
     activeRoom && personalNotesRoomId && activeRoom.roomId === personalNotesRoomId,
   );
 
+  const handleUploadError = useCallback(
+    (msg: string) => {
+      pushToast('warning', msg);
+    },
+    [pushToast],
+  );
+
   const {
     attachments,
     isDragging,
@@ -52,8 +71,50 @@ export const AppShell: React.FC = () => {
     handlePaste,
     dragHandlers,
   } = useMediaUpload({
-    onError: (msg) => pushToast('warning', msg),
+    onError: handleUploadError,
   });
+
+  const handleOpenRoomModal = useCallback(() => setRoomModalOpen(true), []);
+  const handleCloseRoomModal = useCallback(() => setRoomModalOpen(false), []);
+  const handleOpenProfileModal = useCallback(() => setProfileModalOpen(true), []);
+  const handleCloseProfileModal = useCallback(() => setProfileModalOpen(false), []);
+  const handleOpenInviteModal = useCallback(() => setInviteModalOpen(true), []);
+  const handleCloseInviteModal = useCallback(() => setInviteModalOpen(false), []);
+  const handleToggleInspector = useCallback(() => setInspectorOpen((v) => !v), []);
+  const handleCloseInspector = useCallback(() => setInspectorOpen(false), []);
+
+  const handleBackMobile = useCallback(() => {
+    setInspectorOpen(false);
+    selectRoom(null);
+  }, [selectRoom]);
+
+  const handleRetryMessage = useCallback(
+    (messageId: string) => {
+      if (!activeRoomId) return;
+      void retryMessage(activeRoomId, messageId);
+    },
+    [activeRoomId, retryMessage],
+  );
+
+  const handleRemoveFailedMessage = useCallback(
+    (messageId: string) => {
+      if (!activeRoomId) return;
+      removeFailedMessage(activeRoomId, messageId);
+    },
+    [activeRoomId, removeFailedMessage],
+  );
+
+  const handleLoadEarlier = useCallback(() => {
+    if (!activeRoomId) return;
+    void loadEarlierHistory(activeRoomId);
+  }, [activeRoomId, loadEarlierHistory]);
+
+  const handleAddFiles = useCallback(
+    (files: FileList | File[]) => {
+      void addFiles(files);
+    },
+    [addFiles],
+  );
 
   if (!session) return null;
 
@@ -66,8 +127,8 @@ export const AppShell: React.FC = () => {
         } w-full lg:w-[300px] xl:w-[320px] shrink-0 h-full`}
       >
         <Sidebar
-          onOpenRoomModal={() => setRoomModalOpen(true)}
-          onOpenProfileModal={() => setProfileModalOpen(true)}
+          onOpenRoomModal={handleOpenRoomModal}
+          onOpenProfileModal={handleOpenProfileModal}
         />
       </div>
 
@@ -86,12 +147,9 @@ export const AppShell: React.FC = () => {
               room={activeRoom}
               isPersonalNotes={isPersonalNotes}
               isInspectorOpen={inspectorOpen}
-              onToggleInspector={() => setInspectorOpen((v) => !v)}
-              onOpenInvite={() => setInviteModalOpen(true)}
-              onBackMobile={() => {
-                setInspectorOpen(false);
-                selectRoom(null);
-              }}
+              onToggleInspector={handleToggleInspector}
+              onOpenInvite={handleOpenInviteModal}
+              onBackMobile={handleBackMobile}
             />
 
             <Timeline
@@ -99,9 +157,9 @@ export const AppShell: React.FC = () => {
               selfUserId={session.userId}
               isPersonalNotes={isPersonalNotes}
               onReply={setReplyToMessage}
-              onRetry={(messageId) => void retryMessage(activeRoom.roomId, messageId)}
-              onRemoveFailed={(messageId) => removeFailedMessage(activeRoom.roomId, messageId)}
-              onLoadEarlier={() => void loadEarlierHistory(activeRoom.roomId)}
+              onRetry={handleRetryMessage}
+              onRemoveFailed={handleRemoveFailedMessage}
+              onLoadEarlier={handleLoadEarlier}
             />
 
             <TypingIndicator room={activeRoom} />
@@ -110,7 +168,7 @@ export const AppShell: React.FC = () => {
               room={activeRoom}
               isPersonalNotes={isPersonalNotes}
               attachments={attachments}
-              onAddFiles={(files) => void addFiles(files)}
+              onAddFiles={handleAddFiles}
               onRemoveAttachment={removeAttachment}
               onClearAttachments={clearAttachments}
               onPaste={handlePaste}
@@ -135,16 +193,18 @@ export const AppShell: React.FC = () => {
         )}
       </main>
 
-      {/* Right Room Inspector Drawer (Desktop side panel / Mobile overlay) */}
+      {/* Right Room Inspector Drawer (Lazy-loaded on demand) */}
       {activeRoom && inspectorOpen && (
         <div className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto flex justify-end bg-slate-950/40 lg:bg-transparent">
           <div className="w-full max-w-sm lg:w-80 h-full">
-            <RoomInspector
-              room={activeRoom}
-              isPersonalNotes={isPersonalNotes}
-              onClose={() => setInspectorOpen(false)}
-              onOpenInvite={() => setInviteModalOpen(true)}
-            />
+            <Suspense fallback={null}>
+              <RoomInspector
+                room={activeRoom}
+                isPersonalNotes={isPersonalNotes}
+                onClose={handleCloseInspector}
+                onOpenInvite={handleOpenInviteModal}
+              />
+            </Suspense>
           </div>
         </div>
       )}
@@ -183,20 +243,23 @@ export const AppShell: React.FC = () => {
         </div>
       )}
 
-      {/* Modals */}
-      <MediaLightbox />
-      <JoinCreateRoomModal open={roomModalOpen} onClose={() => setRoomModalOpen(false)} />
-      <ProfileSettingsModal
-        open={profileModalOpen}
-        onClose={() => setProfileModalOpen(false)}
-      />
-      {activeRoom && (
-        <InviteUserModal
-          open={inviteModalOpen}
-          room={activeRoom}
-          onClose={() => setInviteModalOpen(false)}
-        />
-      )}
+      {/* On-demand Lazy Modals */}
+      <Suspense fallback={null}>
+        {lightboxItem && <MediaLightbox />}
+        {roomModalOpen && (
+          <JoinCreateRoomModal open={roomModalOpen} onClose={handleCloseRoomModal} />
+        )}
+        {profileModalOpen && (
+          <ProfileSettingsModal open={profileModalOpen} onClose={handleCloseProfileModal} />
+        )}
+        {activeRoom && inviteModalOpen && (
+          <InviteUserModal
+            open={inviteModalOpen}
+            room={activeRoom}
+            onClose={handleCloseInviteModal}
+          />
+        )}
+      </Suspense>
     </div>
   );
 };

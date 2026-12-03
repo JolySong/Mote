@@ -76,27 +76,36 @@ interface MentionMatchMeta {
   labelToMember: Map<string, RoomMember>;
 }
 
+const EMPTY_MENTION_MATCHER: MentionMatchMeta = {
+  regex: /(@(?:[a-z0-9._=\-/]+:[a-z0-9.-]+(?::\d+)?|room|所有人))/gi,
+  labelToMember: new Map(),
+};
+
+const mentionMatcherCache = new WeakMap<Record<string, RoomMember>, MentionMatchMeta>();
+
 function buildMentionMatcher(roomMembers?: Record<string, RoomMember>): MentionMatchMeta {
+  if (!roomMembers) return EMPTY_MENTION_MATCHER;
+  const cached = mentionMatcherCache.get(roomMembers);
+  if (cached) return cached;
+
   const labelToMember = new Map<string, RoomMember>();
   const labels = new Set<string>(['room', '所有人']);
 
-  if (roomMembers) {
-    for (const member of Object.values(roomMembers)) {
-      if (member.displayName) {
-        labels.add(member.displayName);
-        labelToMember.set(member.displayName.toLowerCase(), member);
-      }
-      const localpart = formatMatrixLocalpart(member.userId);
-      if (localpart) {
-        labels.add(localpart);
-        if (!labelToMember.has(localpart.toLowerCase())) {
-          labelToMember.set(localpart.toLowerCase(), member);
-        }
-      }
-      const fullNoAt = member.userId.startsWith('@') ? member.userId.slice(1) : member.userId;
-      labels.add(fullNoAt);
-      labelToMember.set(fullNoAt.toLowerCase(), member);
+  for (const member of Object.values(roomMembers)) {
+    if (member.displayName) {
+      labels.add(member.displayName);
+      labelToMember.set(member.displayName.toLowerCase(), member);
     }
+    const localpart = formatMatrixLocalpart(member.userId);
+    if (localpart) {
+      labels.add(localpart);
+      if (!labelToMember.has(localpart.toLowerCase())) {
+        labelToMember.set(localpart.toLowerCase(), member);
+      }
+    }
+    const fullNoAt = member.userId.startsWith('@') ? member.userId.slice(1) : member.userId;
+    labels.add(fullNoAt);
+    labelToMember.set(fullNoAt.toLowerCase(), member);
   }
 
   const sortedLabels = Array.from(labels)
@@ -107,8 +116,10 @@ function buildMentionMatcher(roomMembers?: Record<string, RoomMember>): MentionM
   // Match full Matrix user IDs or known member displayNames/localparts/@room/@所有人
   const patternParts = ['[a-z0-9._=\\-/]+:[a-z0-9.-]+(?::\\d+)?', ...sortedLabels];
   const regex = new RegExp(`(@(?:${patternParts.join('|')}))`, 'gi');
+  const matcher = { regex, labelToMember };
 
-  return { regex, labelToMember };
+  mentionMatcherCache.set(roomMembers, matcher);
+  return matcher;
 }
 
 function renderMentionsInPlainText(
@@ -281,7 +292,7 @@ interface MessageContentProps {
   mentions?: MessageMentions;
 }
 
-export const MessageContent: React.FC<MessageContentProps> = ({
+const MessageContentBase: React.FC<MessageContentProps> = ({
   body,
   isOwn,
   roomMembers,
@@ -389,3 +400,5 @@ export const MessageContent: React.FC<MessageContentProps> = ({
     </div>
   );
 };
+
+export const MessageContent = React.memo(MessageContentBase);

@@ -10,7 +10,7 @@ interface RoomListItemProps {
   onSelect: (roomId: string) => void;
 }
 
-export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSelect }) => {
+const RoomListItemBase: React.FC<RoomListItemProps> = ({ room, isActive, onSelect }) => {
   const { locale, t } = useI18n();
   const displayName = room.name || room.canonicalAlias || t.common.unnamedRoom;
   const lastMsg = room.messages[room.messages.length - 1];
@@ -106,3 +106,5 @@ export const RoomListItem: React.FC<RoomListItemProps> = ({ room, isActive, onSe
     </button>
   );
 };
+
+export const RoomListItem = React.memo(RoomListItemBase);
