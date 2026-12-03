@@ -1,5 +1,12 @@
 export type ThemeMode = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
+export type AccentPresetId = 'teal' | 'cobalt' | 'amber' | 'custom';
+
+export interface AccentConfig {
+  preset: AccentPresetId;
+  customHex: string;
+}
+
 export type Locale = 'zh-CN' | 'en';
 export type RoomFilter = 'all' | 'direct' | 'rooms' | 'unread';
 

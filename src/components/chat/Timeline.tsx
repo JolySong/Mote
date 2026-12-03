@@ -1,5 +1,5 @@
 import React, { useMemo } from 'react';
-import { ArrowDown, Loader2, MessageSquare } from 'lucide-react';
+import { ArrowDown, Loader2, MessageSquare, NotebookPen } from 'lucide-react';
 import type { ChatMessage, ChatRoom } from '../../types';
 import { formatDateDivider, useI18n } from '../../i18n';
 import { useAutoscroll } from '../../hooks/useAutoscroll';
@@ -8,6 +8,7 @@ import { MessageCard } from './MessageCard';
 interface TimelineProps {
   room: ChatRoom;
   selfUserId: string;
+  isPersonalNotes?: boolean;
   onReply: (msg: ChatMessage) => void;
   onRetry: (messageId: string) => void;
   onRemoveFailed: (messageId: string) => void;
@@ -22,6 +23,7 @@ function getDayKey(ts: number): string {
 export const Timeline: React.FC<TimelineProps> = ({
   room,
   selfUserId,
+  isPersonalNotes = false,
   onReply,
   onRetry,
   onRemoveFailed,
@@ -77,14 +79,24 @@ export const Timeline: React.FC<TimelineProps> = ({
           {/* Empty State */}
           {room.messages.length === 0 ? (
             <div className="py-20 text-center max-w-sm mx-auto space-y-2.5">
-              <div className="mx-auto h-11 w-11 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 flex items-center justify-center">
-                <MessageSquare className="h-5 w-5" aria-hidden="true" />
+              <div
+                className={`mx-auto h-11 w-11 rounded-xl flex items-center justify-center ${
+                  isPersonalNotes
+                    ? 'bg-teal-600/12 dark:bg-teal-400/12 text-teal-700 dark:text-teal-300 border border-teal-600/20 dark:border-teal-400/20'
+                    : 'bg-slate-200/70 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400'
+                }`}
+              >
+                {isPersonalNotes ? (
+                  <NotebookPen className="h-5 w-5" aria-hidden="true" />
+                ) : (
+                  <MessageSquare className="h-5 w-5" aria-hidden="true" />
+                )}
               </div>
               <h2 className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                {t.chat.emptyTimelineTitle}
+                {isPersonalNotes ? t.assistant.emptyTitle : t.chat.emptyTimelineTitle}
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                {t.chat.emptyTimelineDesc}
+                {isPersonalNotes ? t.assistant.emptyDesc : t.chat.emptyTimelineDesc}
               </p>
             </div>
           ) : (

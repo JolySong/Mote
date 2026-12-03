@@ -114,7 +114,13 @@ export const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [locale, setLocale]);
 
   useEffect(() => {
+    const dict = DICTIONARIES[locale];
     document.documentElement.lang = locale;
+    document.title = dict.common.pageTitle;
+    const descMeta = document.querySelector<HTMLMetaElement>('meta[name="description"]');
+    if (descMeta) {
+      descMeta.content = dict.common.pageDescription;
+    }
   }, [locale]);
 
   const value = useMemo<I18nContextValue>(

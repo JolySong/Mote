@@ -1,6 +1,8 @@
 export interface TranslationDictionary {
   common: {
     appName: string;
+    pageTitle: string;
+    pageDescription: string;
     cancel: string;
     confirm: string;
     close: string;
@@ -21,6 +23,11 @@ export interface TranslationDictionary {
     system: string;
     light: string;
     dark: string;
+    accentLabel: string;
+    accentTeal: string;
+    accentCobalt: string;
+    accentAmber: string;
+    accentCustom: string;
   };
   locale: {
     label: string;
@@ -65,6 +72,18 @@ export interface TranslationDictionary {
     errorCorsOrNetwork: string;
     noAccountPrompt: string;
     openRegisterButton: string;
+    loginButton: string;
+    registerButton: string;
+    landingHeadline: string;
+    landingSubtitle: string;
+    modalLoginTitle: string;
+    modalLoginSubtitle: string;
+    switchToRegister: string;
+    switchToRegisterAction: string;
+    switchToLogin: string;
+    switchToLoginAction: string;
+    featureAssistantTitle: string;
+    featureAssistantDesc: string;
   };
   register: {
     title: string;
@@ -172,6 +191,11 @@ export interface TranslationDictionary {
     tooManyAttachments: string;
     attachmentCount: string;
     captionPlaceholder: string;
+    mentionTrigger: string;
+    mentionRoomLabel: string;
+    mentionRoomDesc: string;
+    mentionEmpty: string;
+    mentionHint: string;
   };
   media: {
     loadingMedia: string;
@@ -228,6 +252,8 @@ export interface TranslationDictionary {
     title: string;
     subtitle: string;
     openSettings: string;
+    preferencesSection: string;
+    preferencesHint: string;
     avatarLabel: string;
     uploadAvatar: string;
     removeAvatar: string;
@@ -243,6 +269,17 @@ export interface TranslationDictionary {
     savedSuccess: string;
     errorAvatarTooLarge: string;
     errorAvatarType: string;
+  };
+  assistant: {
+    name: string;
+    topic: string;
+    sidebarSubtitle: string;
+    headerSubtitle: string;
+    emptyTitle: string;
+    emptyDesc: string;
+    composerPlaceholder: string;
+    opening: string;
+    openFailed: string;
   };
   roomSettings: {
     editButton: string;
@@ -290,7 +327,9 @@ export interface TranslationDictionary {
 
 export const zhCN: TranslationDictionary = {
   common: {
-    appName: 'Continuwuity',
+    appName: '微尘 · Continuwuity',
+    pageTitle: '微尘 · Continuwuity 即时通讯',
+    pageDescription: '基于 Continuwuity（Matrix 协议）的现代卡片式即时通讯客户端，支持实时同步、个人助手记录与多端媒体传输。',
     cancel: '取消',
     confirm: '确认',
     close: '关闭',
@@ -311,6 +350,11 @@ export const zhCN: TranslationDictionary = {
     system: '跟随系统',
     light: '浅色',
     dark: '深色',
+    accentLabel: '主题色',
+    accentTeal: '青碧',
+    accentCobalt: '霁蓝',
+    accentAmber: '琥珀',
+    accentCustom: '自定义',
   },
   locale: {
     label: '界面语言',
@@ -355,10 +399,22 @@ export const zhCN: TranslationDictionary = {
     errorCorsOrNetwork: '无法连接到该节点，请检查地址是否正确以及服务端是否已开启 CORS。',
     noAccountPrompt: '还没有该节点的账号？',
     openRegisterButton: '注册新账号',
+    loginButton: '登录',
+    registerButton: '注册',
+    landingHeadline: '轻盈如微尘，连接每一刻。',
+    landingSubtitle: '基于开放 Matrix 协议的纯净即时通讯空间。极速同步、截图直发与个人记录，让沟通回归专注与克制。',
+    modalLoginTitle: '登录账号',
+    modalLoginSubtitle: '输入你的用户名与密码继续',
+    switchToRegister: '还没有账号？',
+    switchToRegisterAction: '立即注册',
+    switchToLogin: '已有账号？',
+    switchToLoginAction: '前往登录',
+    featureAssistantTitle: '个人助手空间',
+    featureAssistantDesc: '仅自己可见的私密记录流，跨端同步备忘、代码片段、截图与文件。',
   },
   register: {
-    title: '注册 Matrix 账号',
-    subtitle: '直接在目标 Continuwuity 节点创建新账号，注册完成后将自动登录并开启实时同步。',
+    title: '创建新账号',
+    subtitle: '填写用户名与密码，注册后自动登录',
     homeserverLabel: 'Homeserver 地址或域名',
     usernameLabel: '用户名',
     usernamePlaceholder: '小写字母、数字及 . _ -',
@@ -462,6 +518,11 @@ export const zhCN: TranslationDictionary = {
     tooManyAttachments: '单次最多附带 6 个文件，多余项目已忽略。',
     attachmentCount: '待发送附件（{count}）',
     captionPlaceholder: '添加文字说明（可选）…',
+    mentionTrigger: '提及房间成员 (@)',
+    mentionRoomLabel: '所有人',
+    mentionRoomDesc: '通知当前房间所有成员',
+    mentionEmpty: '未找到匹配的房间成员',
+    mentionHint: '↑↓ 选择 · Enter 确认 · Esc 关闭',
   },
   media: {
     loadingMedia: '正在加载媒体…',
@@ -515,9 +576,11 @@ export const zhCN: TranslationDictionary = {
     creating: '正在创建…',
   },
   profile: {
-    title: '个人资料与头像',
-    subtitle: '更新你在当前 Continuwuity 节点上的头像和昵称。',
-    openSettings: '个人资料设置',
+    title: '个人中心',
+    subtitle: '管理你在当前 Continuwuity 节点的个人资料、界面语言与主题外观。',
+    openSettings: '打开个人中心',
+    preferencesSection: '界面偏好',
+    preferencesHint: '语言与主题切换会立即生效并自动保存在本地。',
     avatarLabel: '个人头像',
     uploadAvatar: '选择新头像',
     removeAvatar: '移除头像',
@@ -533,6 +596,17 @@ export const zhCN: TranslationDictionary = {
     savedSuccess: '个人资料已更新',
     errorAvatarTooLarge: '头像图片不能超过 10 MB。',
     errorAvatarType: '请选择有效的图片文件（PNG / JPG / WebP / GIF）。',
+  },
+  assistant: {
+    name: '个人助手',
+    topic: '与自己对话的私密记录空间，用于保存灵感、待办、代码片段与多端文件传输。',
+    sidebarSubtitle: '与自己对话 · 随手记录与文件传输',
+    headerSubtitle: '仅自己可见 · 个人记录与备忘空间',
+    emptyTitle: '随时记录你的想法与文件',
+    emptyDesc: '这里只对你自己可见。可以发送文字备忘、链接、代码片段，或直接粘贴截图与拖入文件，自动同步到你的 Matrix 账号。',
+    composerPlaceholder: '记一条备忘、待办、链接，或粘贴截图 / 拖入文件保存…',
+    opening: '正在进入个人助手…',
+    openFailed: '无法打开个人助手房间，请稍后重试。',
   },
   roomSettings: {
     editButton: '房间设置',

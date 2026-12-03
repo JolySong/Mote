@@ -25,6 +25,11 @@ export function classifyFileKind(file: File): PendingAttachment['kind'] {
   if (mime.startsWith('image/')) return 'image';
   if (mime.startsWith('video/')) return 'video';
   if (mime.startsWith('audio/')) return 'audio';
+
+  const name = (file.name || '').toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|bmp|avif|svg)$/.test(name)) return 'image';
+  if (/\.(mp4|webm|mov|mkv|m4v)$/.test(name)) return 'video';
+  if (/\.(mp3|wav|ogg|m4a|flac|aac|opus)$/.test(name)) return 'audio';
   return 'file';
 }
 

@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Globe } from 'lucide-react';
+import type { MessageMentions, RoomMember } from '../../types';
+import { formatMatrixLocalpart } from '../../api/matrix';
 import { useI18n } from '../../i18n';
 
 const LONG_TEXT_CHAR_LIMIT = 460;
@@ -9,6 +11,10 @@ interface TextSegment {
   type: 'text' | 'codeblock';
   content: string;
   language?: string;
+}
+
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 function parseCodeBlocks(raw: string): TextSegment[] {
@@ -65,6 +71,119 @@ function extractSafeUrls(raw: string): string[] {
   return unique;
 }
 
+interface MentionMatchMeta {
+  regex: RegExp;
+  labelToMember: Map<string, RoomMember>;
+}
+
+function buildMentionMatcher(roomMembers?: Record<string, RoomMember>): MentionMatchMeta {
+  const labelToMember = new Map<string, RoomMember>();
+  const labels = new Set<string>(['room', '所有人']);
+
+  if (roomMembers) {
+    for (const member of Object.values(roomMembers)) {
+      if (member.displayName) {
+        labels.add(member.displayName);
+        labelToMember.set(member.displayName.toLowerCase(), member);
+      }
+      const localpart = formatMatrixLocalpart(member.userId);
+      if (localpart) {
+        labels.add(localpart);
+        if (!labelToMember.has(localpart.toLowerCase())) {
+          labelToMember.set(localpart.toLowerCase(), member);
+        }
+      }
+      const fullNoAt = member.userId.startsWith('@') ? member.userId.slice(1) : member.userId;
+      labels.add(fullNoAt);
+      labelToMember.set(fullNoAt.toLowerCase(), member);
+    }
+  }
+
+  const sortedLabels = Array.from(labels)
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
+    .map(escapeRegExp);
+
+  // Match full Matrix user IDs or known member displayNames/localparts/@room/@所有人
+  const patternParts = ['[a-z0-9._=\\-/]+:[a-z0-9.-]+(?::\\d+)?', ...sortedLabels];
+  const regex = new RegExp(`(@(?:${patternParts.join('|')}))`, 'gi');
+
+  return { regex, labelToMember };
+}
+
+function renderMentionsInPlainText(
+  plainText: string,
+  keyPrefix: string,
+  matcher: MentionMatchMeta,
+  isOwn: boolean,
+  selfUserId?: string,
+  mentions?: MessageMentions,
+): React.ReactNode[] {
+  if (!plainText.includes('@')) {
+    return [<React.Fragment key={keyPrefix}>{plainText}</React.Fragment>];
+  }
+
+  const nodes: React.ReactNode[] = [];
+  const regex = new RegExp(matcher.regex.source, matcher.regex.flags);
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let tokenIdx = 0;
+
+  while ((match = regex.exec(plainText)) !== null) {
+    const start = match.index;
+    const token = match[0];
+    const prevChar = start > 0 ? plainText[start - 1] : '';
+
+    // Avoid matching email addresses like alice@example.com
+    if (prevChar && /[a-zA-Z0-9._%+-]/.test(prevChar)) {
+      continue;
+    }
+
+    if (start > lastIndex) {
+      nodes.push(
+        <React.Fragment key={`${keyPrefix}-t-${tokenIdx}`}>
+          {plainText.slice(lastIndex, start)}
+        </React.Fragment>,
+      );
+    }
+
+    const rawLabel = token.slice(1).toLowerCase();
+    const isRoomMention = rawLabel === 'room' || rawLabel === '所有人';
+    const matchedMember = matcher.labelToMember.get(rawLabel);
+    const isSelfMention =
+      Boolean(selfUserId) &&
+      (matchedMember?.userId === selfUserId ||
+        token.toLowerCase() === selfUserId!.toLowerCase() ||
+        Boolean(mentions?.userIds?.includes(selfUserId!) && matchedMember?.userId === selfUserId));
+
+    const highlightClass =
+      !isOwn && (isSelfMention || isRoomMention)
+        ? 'bg-amber-500/18 text-amber-900 dark:bg-amber-400/20 dark:text-amber-200'
+        : 'bg-teal-600/14 text-teal-800 dark:bg-teal-400/16 dark:text-teal-200';
+
+    nodes.push(
+      <span
+        key={`${keyPrefix}-m-${tokenIdx}`}
+        title={matchedMember?.userId}
+        className={`inline-block rounded-md px-1 py-0.25 mx-0.25 font-medium ${highlightClass}`}
+      >
+        {token}
+      </span>,
+    );
+
+    lastIndex = start + token.length;
+    tokenIdx += 1;
+  }
+
+  if (lastIndex < plainText.length) {
+    nodes.push(
+      <React.Fragment key={`${keyPrefix}-end`}>{plainText.slice(lastIndex)}</React.Fragment>,
+    );
+  }
+
+  return nodes.length > 0 ? nodes : [<React.Fragment key={keyPrefix}>{plainText}</React.Fragment>];
+}
+
 const CodeBlock: React.FC<{ code: string; language?: string }> = ({ code, language }) => {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -99,7 +218,13 @@ const CodeBlock: React.FC<{ code: string; language?: string }> = ({ code, langua
   );
 };
 
-function renderInlineText(text: string): React.ReactNode[] {
+function renderInlineText(
+  text: string,
+  matcher: MentionMatchMeta,
+  isOwn: boolean,
+  selfUserId?: string,
+  mentions?: MessageMentions,
+): React.ReactNode[] {
   // Tokenize inline code (`code`) and safe URLs (https?://...)
   const tokenRegex = /(`[^`\n]+`|\bhttps?:\/\/[^\s<>()]+)/gi;
   const parts = text.split(tokenRegex);
@@ -140,16 +265,29 @@ function renderInlineText(text: string): React.ReactNode[] {
         // Fall through to plain text
       }
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return (
+      <React.Fragment key={idx}>
+        {renderMentionsInPlainText(part, `p-${idx}`, matcher, isOwn, selfUserId, mentions)}
+      </React.Fragment>
+    );
   });
 }
 
 interface MessageContentProps {
   body: string;
   isOwn: boolean;
+  roomMembers?: Record<string, RoomMember>;
+  selfUserId?: string;
+  mentions?: MessageMentions;
 }
 
-export const MessageContent: React.FC<MessageContentProps> = ({ body, isOwn }) => {
+export const MessageContent: React.FC<MessageContentProps> = ({
+  body,
+  isOwn,
+  roomMembers,
+  selfUserId,
+  mentions,
+}) => {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
 
@@ -169,6 +307,7 @@ export const MessageContent: React.FC<MessageContentProps> = ({ body, isOwn }) =
 
   const segments = useMemo(() => parseCodeBlocks(displayBody), [displayBody]);
   const previewUrls = useMemo(() => extractSafeUrls(body), [body]);
+  const mentionMatcher = useMemo(() => buildMentionMatcher(roomMembers), [roomMembers]);
 
   return (
     <div className="space-y-2">
@@ -177,7 +316,9 @@ export const MessageContent: React.FC<MessageContentProps> = ({ body, isOwn }) =
           seg.type === 'codeblock' ? (
             <CodeBlock key={index} code={seg.content} language={seg.language} />
           ) : (
-            <React.Fragment key={index}>{renderInlineText(seg.content)}</React.Fragment>
+            <React.Fragment key={index}>
+              {renderInlineText(seg.content, mentionMatcher, isOwn, selfUserId, mentions)}
+            </React.Fragment>
           ),
         )}
       </div>

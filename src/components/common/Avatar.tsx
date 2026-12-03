@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useChat } from '../../store/chatStore';
 import { useAuthenticatedMedia } from '../../hooks/useAuthenticatedMedia';
 
@@ -33,7 +33,7 @@ interface AvatarProps {
   id: string;
   label: string;
   mxcUrl?: string;
-  size?: 'xs' | 'sm' | 'md' | 'lg';
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 }
 
 const SIZE_CLASSES: Record<NonNullable<AvatarProps['size']>, string> = {
@@ -41,6 +41,7 @@ const SIZE_CLASSES: Record<NonNullable<AvatarProps['size']>, string> = {
   sm: 'h-8 w-8 text-xs rounded-lg',
   md: 'h-10 w-10 text-sm rounded-xl',
   lg: 'h-12 w-12 text-base rounded-xl',
+  xl: 'h-16 w-16 text-lg rounded-2xl',
 };
 
 const THUMB_PX: Record<NonNullable<AvatarProps['size']>, number> = {
@@ -48,6 +49,7 @@ const THUMB_PX: Record<NonNullable<AvatarProps['size']>, number> = {
   sm: 64,
   md: 80,
   lg: 96,
+  xl: 128,
 };
 
 export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }) => {
@@ -58,6 +60,10 @@ export const Avatar: React.FC<AvatarProps> = ({ id, label, mxcUrl, size = 'md' }
   const { url } = useAuthenticatedMedia(session, mxcUrl, {
     thumbnail: { width: px, height: px, method: 'crop' },
   });
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [mxcUrl, url]);
 
   const toneClass = useMemo(() => AVATAR_TONES[hashSeed(id || label) % AVATAR_TONES.length], [id, label]);
   const initials = useMemo(() => getInitials(label), [label]);

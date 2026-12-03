@@ -1,9 +1,13 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, Loader2, Trash2, X } from 'lucide-react';
+import { AlertCircle, Camera, Check, Loader2, Pipette, Trash2, X } from 'lucide-react';
 import { useChat } from '../../store/chatStore';
+import { useTheme } from '../../store/themeStore';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { interpolate, useI18n } from '../../i18n';
+import { ACCENT_PRESETS } from '../../utils/accentPalette';
 import { Avatar } from '../common/Avatar';
+import { LocaleToggle } from '../common/LocaleToggle';
+import { ThemeToggle } from '../common/ThemeToggle';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024; // 10 MB
 
@@ -14,6 +18,7 @@ interface ProfileSettingsModalProps {
 
 export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open, onClose }) => {
   const { session, updateMyProfile, pushToast } = useChat();
+  const { accent, setAccentPreset, setCustomAccentHex } = useTheme();
   const { t } = useI18n();
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -158,14 +163,12 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
                   className="h-16 w-16 rounded-2xl object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                 />
               ) : (
-                <div className="h-16 w-16 flex items-center justify-center shrink-0">
-                  <Avatar
-                    id={session.userId}
-                    label={displayName || session.userId}
-                    mxcUrl={removeAvatar ? undefined : session.avatarMxcUrl}
-                    size="lg"
-                  />
-                </div>
+                <Avatar
+                  id={session.userId}
+                  label={displayName || session.userId}
+                  mxcUrl={removeAvatar ? undefined : session.avatarMxcUrl}
+                  size="xl"
+                />
               )}
 
               <div className="flex-1 min-w-0 space-y-2">
@@ -236,6 +239,103 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
               placeholder={t.profile.displayNamePlaceholder}
               className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
             />
+          </div>
+
+          {/* Interface Preferences: Language & Theme */}
+          <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                {t.profile.preferencesSection}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {t.profile.preferencesHint}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-600 dark:text-slate-300">{t.locale.label}</span>
+              <LocaleToggle />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs text-slate-600 dark:text-slate-300">{t.theme.label}</span>
+              <ThemeToggle />
+            </div>
+
+            <div className="space-y-2 pt-1 border-t border-slate-200/70 dark:border-slate-800/80">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs text-slate-600 dark:text-slate-300">
+                  {t.theme.accentLabel}
+                </span>
+                <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                  {accent.preset === 'custom'
+                    ? accent.customHex
+                    : ACCENT_PRESETS.find((p) => p.id === accent.preset)?.hex}
+                </span>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {ACCENT_PRESETS.map((preset) => {
+                  const active = accent.preset === preset.id;
+                  const label =
+                    preset.id === 'teal'
+                      ? t.theme.accentTeal
+                      : preset.id === 'cobalt'
+                        ? t.theme.accentCobalt
+                        : t.theme.accentAmber;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      onClick={() => setAccentPreset(preset.id)}
+                      aria-pressed={active}
+                      className={`h-9 px-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
+                        active
+                          ? 'border-teal-600 dark:border-teal-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                          : 'border-slate-200/90 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                      }`}
+                    >
+                      <span
+                        className="h-3.5 w-3.5 rounded-full shrink-0 flex items-center justify-center border border-black/10 dark:border-white/15"
+                        style={{ backgroundColor: preset.hex }}
+                      >
+                        {active && <Check className="h-2.5 w-2.5 text-white" aria-hidden="true" />}
+                      </span>
+                      <span className="truncate">{label}</span>
+                    </button>
+                  );
+                })}
+
+                <label
+                  className={`relative h-9 px-2 rounded-lg border text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                    accent.preset === 'custom'
+                      ? 'border-teal-600 dark:border-teal-400 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-xs'
+                      : 'border-slate-200/90 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/50 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <input
+                    type="color"
+                    aria-label={t.theme.accentCustom}
+                    value={accent.customHex}
+                    onChange={(e) => setCustomAccentHex(e.target.value)}
+                    className="sr-only"
+                  />
+                  <span
+                    className="h-3.5 w-3.5 rounded-full shrink-0 flex items-center justify-center border border-black/15 dark:border-white/20"
+                    style={{
+                      background:
+                        accent.preset === 'custom'
+                          ? accent.customHex
+                          : 'conic-gradient(from 0deg, #0F766E, #2563EB, #9333EA, #E11D48, #D97706, #0F766E)',
+                    }}
+                  >
+                    {accent.preset === 'custom' && (
+                      <Pipette className="h-2 w-2 text-white" aria-hidden="true" />
+                    )}
+                  </span>
+                  <span className="truncate">{t.theme.accentCustom}</span>
+                </label>
+              </div>
+            </div>
           </div>
 
           {/* Account Identity Metadata */}

@@ -21,6 +21,7 @@ export const AppShell: React.FC = () => {
     session,
     rooms,
     activeRoomId,
+    personalNotesRoomId,
     selectRoom,
     setReplyToMessage,
     retryMessage,
@@ -38,6 +39,9 @@ export const AppShell: React.FC = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
 
   const activeRoom = activeRoomId ? rooms[activeRoomId] : undefined;
+  const isPersonalNotes = Boolean(
+    activeRoom && personalNotesRoomId && activeRoom.roomId === personalNotesRoomId,
+  );
 
   const {
     attachments,
@@ -80,6 +84,7 @@ export const AppShell: React.FC = () => {
           <>
             <ChatHeader
               room={activeRoom}
+              isPersonalNotes={isPersonalNotes}
               isInspectorOpen={inspectorOpen}
               onToggleInspector={() => setInspectorOpen((v) => !v)}
               onOpenInvite={() => setInviteModalOpen(true)}
@@ -92,6 +97,7 @@ export const AppShell: React.FC = () => {
             <Timeline
               room={activeRoom}
               selfUserId={session.userId}
+              isPersonalNotes={isPersonalNotes}
               onReply={setReplyToMessage}
               onRetry={(messageId) => void retryMessage(activeRoom.roomId, messageId)}
               onRemoveFailed={(messageId) => removeFailedMessage(activeRoom.roomId, messageId)}
@@ -102,6 +108,7 @@ export const AppShell: React.FC = () => {
 
             <Composer
               room={activeRoom}
+              isPersonalNotes={isPersonalNotes}
               attachments={attachments}
               onAddFiles={(files) => void addFiles(files)}
               onRemoveAttachment={removeAttachment}
@@ -134,6 +141,7 @@ export const AppShell: React.FC = () => {
           <div className="w-full max-w-sm lg:w-80 h-full">
             <RoomInspector
               room={activeRoom}
+              isPersonalNotes={isPersonalNotes}
               onClose={() => setInspectorOpen(false)}
               onOpenInvite={() => setInviteModalOpen(true)}
             />

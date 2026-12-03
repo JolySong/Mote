@@ -8,6 +8,11 @@
 }
 
 @layer base {
+  :root {
+    --chat-own-bg: #E6F4F1;
+    --chat-own-bg-dark: #132A2B;
+  }
+
   html {
     font-family: var(--font-sans);
     color-scheme: light;

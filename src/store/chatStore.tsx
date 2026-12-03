@@ -14,6 +14,7 @@ import type {
   LightboxItem,
   MatrixMessageContent,
   MatrixSession,
+  MessageMentions,
   PendingAttachment,
   RoomJoinRule,
   SyncStatus,
@@ -21,14 +22,18 @@ import type {
 } from '../types';
 import {
   MatrixSyncLoop,
+  PERSONAL_NOTES_ACCOUNT_DATA_TYPE,
   buildMediaInfoFromAttachment,
   clearMediaObjectUrlCache,
   createRoom,
   discoverHomeserver,
   extractDirectRoomIds,
+  extractPersonalNotesRoomId,
   fetchRoomHistory,
   fetchUserProfile,
   fetchWhoAmI,
+  formatMatrixLocalpart,
+  getUserAccountData,
   inviteUserToRoomApi,
   joinRoom,
   kindToMatrixMsgType,
@@ -36,6 +41,7 @@ import {
   loginWithPassword,
   logoutSession,
   mergeSyncIntoRooms,
+  putUserAccountData,
   registerUser,
   searchUserDirectoryApi,
   sendReadReceipt,
@@ -48,6 +54,29 @@ import {
 } from '../api/matrix';
 
 const SESSION_STORAGE_KEY = 'continuwuity_session_v1';
+const PERSONAL_NOTES_STORAGE_PREFIX = 'continuwuity_personal_notes_v1_';
+
+function readStoredPersonalNotesRoomId(userId: string): string | null {
+  try {
+    const val = localStorage.getItem(`${PERSONAL_NOTES_STORAGE_PREFIX}${userId}`);
+    return val && val.startsWith('!') ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredPersonalNotesRoomId(userId: string, roomId: string | null): void {
+  try {
+    const key = `${PERSONAL_NOTES_STORAGE_PREFIX}${userId}`;
+    if (roomId) {
+      localStorage.setItem(key, roomId);
+    } else {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // ignore storage failures
+  }
+}
 
 function readStoredSession(): MatrixSession | null {
   try {
@@ -88,11 +117,57 @@ function createTxnId(): string {
   return `cw_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function applyMentionsToContent(
+  content: MatrixMessageContent,
+  body: string,
+  mentions?: MessageMentions,
+): void {
+  if (!mentions) return;
+  const userIds = mentions.userIds?.filter(Boolean) || [];
+  const hasRoom = Boolean(mentions.room);
+  if (userIds.length === 0 && !hasRoom) return;
+
+  content['m.mentions'] = {
+    ...(userIds.length > 0 ? { user_ids: userIds } : {}),
+    ...(hasRoom ? { room: true } : {}),
+  };
+
+  const targets = mentions.targets?.filter((item) => item.userId && item.displayName) || [];
+  if (targets.length === 0) return;
+
+  let html = escapeHtml(body);
+  let replaced = false;
+  const sorted = [...targets].sort((a, b) => b.displayName.length - a.displayName.length);
+  for (const target of sorted) {
+    const escapedToken = escapeHtml(`@${target.displayName}`);
+    if (html.includes(escapedToken)) {
+      const link = `<a href="https://matrix.to/#/${encodeURIComponent(target.userId)}">${escapedToken}</a>`;
+      html = html.split(escapedToken).join(link);
+      replaced = true;
+    }
+  }
+  if (replaced) {
+    content.format = 'org.matrix.custom.html';
+    content.formatted_body = html.replace(/\n/g, '<br />');
+  }
+}
+
 interface ChatContextValue {
   session: MatrixSession | null;
   isRestoringSession: boolean;
   rooms: Record<string, ChatRoom>;
   activeRoomId: string | null;
+  personalNotesRoomId: string | null;
+  isOpeningPersonalNotes: boolean;
   syncStatus: SyncStatus;
   syncError: string | null;
   replyToMessage: ChatMessage | null;
@@ -112,12 +187,18 @@ interface ChatContextValue {
   closeLightbox: () => void;
   pushToast: (tone: ToastMessage['tone'], message: string) => void;
   dismissToast: (id: string) => void;
-  sendText: (roomId: string, body: string, replyToEventId?: string) => Promise<void>;
+  sendText: (
+    roomId: string,
+    body: string,
+    replyToEventId?: string,
+    mentions?: MessageMentions,
+  ) => Promise<void>;
   sendAttachments: (
     roomId: string,
     attachments: PendingAttachment[],
     caption: string,
     replyToEventId?: string,
+    mentions?: MessageMentions,
   ) => Promise<void>;
   retryMessage: (roomId: string, messageId: string) => Promise<void>;
   removeFailedMessage: (roomId: string, messageId: string) => void;
@@ -131,6 +212,7 @@ interface ChatContextValue {
     isPrivate: boolean;
     enableEncryption?: boolean;
   }) => Promise<string>;
+  openPersonalNotes: (labels: { name: string; topic: string }) => Promise<string>;
   enableRoomEncryption: (roomId: string) => Promise<void>;
   leaveActiveRoom: (roomId: string) => Promise<void>;
   updateMyProfile: (payload: {
@@ -161,6 +243,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(true);
   const [rooms, setRooms] = useState<Record<string, ChatRoom>>({});
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [personalNotesRoomId, setPersonalNotesRoomId] = useState<string | null>(null);
+  const [isOpeningPersonalNotes, setIsOpeningPersonalNotes] = useState<boolean>(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
@@ -238,8 +322,32 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       syncLoopRef.current = null;
       setSyncStatus('idle');
       setSyncError(null);
+      setPersonalNotesRoomId(null);
       return;
     }
+
+    // Load cached personal notes room ID immediately, then refresh from Matrix account_data
+    const cachedNotesId = readStoredPersonalNotesRoomId(session.userId);
+    if (cachedNotesId) {
+      setPersonalNotesRoomId(cachedNotesId);
+    }
+
+    let cancelledAccountData = false;
+    void getUserAccountData<{ room_id?: string }>(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE)
+      .then((data) => {
+        if (cancelledAccountData) return;
+        const remoteId =
+          data && typeof data.room_id === 'string' && data.room_id.startsWith('!')
+            ? data.room_id
+            : null;
+        if (remoteId) {
+          saveStoredPersonalNotesRoomId(session.userId, remoteId);
+          setPersonalNotesRoomId(remoteId);
+        }
+      })
+      .catch(() => {
+        // Non-fatal: falls back to /sync account_data or local cache
+      });
 
     const loop = new MatrixSyncLoop(session, {
       onStatusChange: (status, errMsg) => {
@@ -251,6 +359,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (updatedDirects) {
           directRoomIdsRef.current = updatedDirects;
         }
+        const syncedNotesId = extractPersonalNotesRoomId(res);
+        if (syncedNotesId) {
+          saveStoredPersonalNotesRoomId(session.userId, syncedNotesId);
+          setPersonalNotesRoomId(syncedNotesId);
+        }
         setRooms((prev) =>
           mergeSyncIntoRooms(prev, res, session.userId, directRoomIdsRef.current),
         );
@@ -261,6 +374,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setSession(null);
         setRooms({});
         setActiveRoomId(null);
+        setPersonalNotesRoomId(null);
       },
     });
 
@@ -268,6 +382,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     loop.start();
 
     return () => {
+      cancelledAccountData = true;
       loop.stop();
       syncLoopRef.current = null;
     };
@@ -281,7 +396,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const latestConfirmed = [...room.messages]
       .reverse()
-      .find((m) => m.status === 'sent' && !m.id.startsWith('cw_'));
+      .find(
+        (m) =>
+          m.status === 'sent' &&
+          !m.id.startsWith('cw_') &&
+          m.senderId !== session.userId,
+      );
     if (!latestConfirmed) return;
 
     if (lastReadSentRef.current[activeRoomId] === latestConfirmed.id) return;
@@ -442,7 +562,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const dispatchTextPayload = useCallback(
-    async (roomId: string, txnId: string, body: string, replyToEventId?: string) => {
+    async (
+      roomId: string,
+      txnId: string,
+      body: string,
+      replyToEventId?: string,
+      mentions?: MessageMentions,
+    ) => {
       if (!session) return;
       const content: MatrixMessageContent = {
         msgtype: 'm.text',
@@ -453,6 +579,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           'm.in_reply_to': { event_id: replyToEventId },
         };
       }
+      applyMentionsToContent(content, body, mentions);
 
       try {
         const res = await sendRoomMessage(session, roomId, txnId, content);
@@ -484,7 +611,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   );
 
   const sendText = useCallback(
-    async (roomId: string, body: string, replyToEventId?: string) => {
+    async (
+      roomId: string,
+      body: string,
+      replyToEventId?: string,
+      mentions?: MessageMentions,
+    ) => {
       if (!session) return;
       const trimmed = body.trim();
       if (!trimmed) return;
@@ -500,16 +632,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         msgtype: 'm.text',
         body: trimmed,
         replyToEventId,
+        mentions,
         status: 'sending',
         retryPayload: {
           body: trimmed,
           replyToEventId,
+          mentions,
         },
       };
 
       insertOptimisticMessage(roomId, optimistic);
       setReplyToMessage(null);
-      await dispatchTextPayload(roomId, txnId, trimmed, replyToEventId);
+      await dispatchTextPayload(roomId, txnId, trimmed, replyToEventId, mentions);
     },
     [session, insertOptimisticMessage, dispatchTextPayload],
   );
@@ -523,6 +657,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       mediaInfo: ChatMessage['mediaInfo'],
       caption: string,
       replyToEventId?: string,
+      mentions?: MessageMentions,
     ) => {
       if (!session) return;
       try {
@@ -545,9 +680,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }),
         );
 
+        const bodyText = caption.trim() || file.name;
         const content: MatrixMessageContent = {
           msgtype,
-          body: caption.trim() || file.name,
+          body: bodyText,
           filename: file.name,
           url: uploadRes.content_uri,
           info: mediaInfo,
@@ -556,6 +692,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           content['m.relates_to'] = {
             'm.in_reply_to': { event_id: replyToEventId },
           };
+        }
+        if (caption.trim()) {
+          applyMentionsToContent(content, bodyText, mentions);
         }
 
         const sendRes = await sendRoomMessage(session, roomId, txnId, content);
@@ -594,6 +733,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       attachments: PendingAttachment[],
       caption: string,
       replyToEventId?: string,
+      mentions?: MessageMentions,
     ) => {
       if (!session || attachments.length === 0) return;
       setReplyToMessage(null);
@@ -604,6 +744,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const msgtype = kindToMatrixMsgType(att.kind);
         const mediaInfo = buildMediaInfoFromAttachment(att);
         const itemCaption = index === 0 ? caption.trim() : '';
+        const itemMentions = index === 0 && itemCaption ? mentions : undefined;
         const localPreviewUrl =
           att.kind === 'image' || att.kind === 'video'
             ? URL.createObjectURL(att.file)
@@ -622,12 +763,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localPreviewUrl,
           mediaInfo,
           replyToEventId: index === 0 ? replyToEventId : undefined,
+          mentions: itemMentions,
           status: 'uploading',
           uploadProgress: 1,
           retryPayload: {
             body: itemCaption,
             file: att.file,
             replyToEventId: index === 0 ? replyToEventId : undefined,
+            mentions: itemMentions,
           },
         };
 
@@ -639,6 +782,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           mediaInfo,
           caption: itemCaption,
           replyToEventId: index === 0 ? replyToEventId : undefined,
+          mentions: itemMentions,
         };
       });
 
@@ -652,6 +796,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           job.mediaInfo,
           job.caption,
           job.replyToEventId,
+          job.mentions,
         );
       }
     },
@@ -684,6 +829,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           msg.mediaInfo,
           msg.retryPayload.body,
           msg.retryPayload.replyToEventId,
+          msg.retryPayload.mentions,
         );
       } else {
         updateRoomMessage(
@@ -700,6 +846,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           txnId,
           msg.retryPayload.body,
           msg.retryPayload.replyToEventId,
+          msg.retryPayload.mentions,
         );
       }
     },
@@ -826,6 +973,108 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session],
   );
 
+  const openPersonalNotes = useCallback(
+    async (labels: { name: string; topic: string }): Promise<string> => {
+      if (!session) throw new Error('Not signed in');
+
+      // 1. Open existing linked room if already joined
+      if (personalNotesRoomId && rooms[personalNotesRoomId]?.membership === 'join') {
+        setActiveRoomId(personalNotesRoomId);
+        setReplyToMessage(null);
+        return personalNotesRoomId;
+      }
+
+      // 2. Check for an existing solo room created previously with the Personal Assistant title
+      const existingSolo = Object.values(rooms).find((r) => {
+        if (r.membership !== 'join') return false;
+        const joinedOthers = Object.values(r.members).filter(
+          (m) => m.userId !== session.userId && (m.membership === 'join' || m.membership === 'invite'),
+        );
+        if (joinedOthers.length > 0 || r.memberCount > 1) return false;
+        const n = r.name.trim().toLowerCase();
+        return n === '个人助手' || n === 'personal assistant' || n === 'personal notes';
+      });
+
+      if (existingSolo) {
+        saveStoredPersonalNotesRoomId(session.userId, existingSolo.roomId);
+        setPersonalNotesRoomId(existingSolo.roomId);
+        setActiveRoomId(existingSolo.roomId);
+        setReplyToMessage(null);
+        void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+          room_id: existingSolo.roomId,
+        }).catch(() => {
+          // Best effort
+        });
+        return existingSolo.roomId;
+      }
+
+      // 3. Create a dedicated private self-chat room on the Matrix homeserver
+      setIsOpeningPersonalNotes(true);
+      try {
+        const res = await createRoom(session, {
+          name: labels.name,
+          topic: labels.topic,
+          isPrivate: true,
+          enableEncryption: false,
+        });
+        const newRoomId = res.room_id;
+        saveStoredPersonalNotesRoomId(session.userId, newRoomId);
+        setPersonalNotesRoomId(newRoomId);
+
+        // Optimistically seed the room locally so the user can start typing immediately
+        setRooms((prev) => {
+          if (prev[newRoomId]) return prev;
+          return {
+            ...prev,
+            [newRoomId]: {
+              roomId: newRoomId,
+              name: labels.name,
+              topic: labels.topic,
+              joinRule: 'invite',
+              isDirect: false,
+              membership: 'join',
+              memberCount: 1,
+              members: {
+                [session.userId]: {
+                  userId: session.userId,
+                  displayName: session.displayName || formatMatrixLocalpart(session.userId),
+                  avatarMxcUrl: session.avatarMxcUrl,
+                  membership: 'join',
+                },
+              },
+              encryption: {
+                isEncrypted: false,
+                deviceKeyStatus: 'not-encrypted',
+              },
+              messages: [],
+              typingUserIds: [],
+              readReceipts: {},
+              unreadCount: 0,
+              highlightCount: 0,
+              hasMoreHistory: false,
+              isLoadingHistory: false,
+              lastActivityTs: Date.now(),
+            },
+          };
+        });
+
+        setActiveRoomId(newRoomId);
+        setReplyToMessage(null);
+
+        void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+          room_id: newRoomId,
+        }).catch(() => {
+          // Best effort persistence in account_data
+        });
+
+        return newRoomId;
+      } finally {
+        setIsOpeningPersonalNotes(false);
+      }
+    },
+    [session, personalNotesRoomId, rooms],
+  );
+
   const enableRoomEncryption = useCallback(
     async (roomId: string) => {
       if (!session) throw new Error('Not signed in');
@@ -855,6 +1104,10 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (roomId: string) => {
       if (!session) return;
       await leaveRoom(session, roomId);
+      if (roomId === personalNotesRoomId) {
+        saveStoredPersonalNotesRoomId(session.userId, null);
+        setPersonalNotesRoomId(null);
+      }
       setRooms((prev) => {
         const next = { ...prev };
         delete next[roomId];
@@ -862,7 +1115,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setActiveRoomId((prev) => (prev === roomId ? null : prev));
     },
-    [session],
+    [session, personalNotesRoomId],
   );
 
   const updateMyProfile = useCallback(
@@ -1020,6 +1273,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isRestoringSession,
       rooms,
       activeRoomId,
+      personalNotesRoomId,
+      isOpeningPersonalNotes,
       syncStatus,
       syncError,
       replyToMessage,
@@ -1045,6 +1300,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       declineInvite,
       joinRoomByIdOrAlias,
       createNewRoom,
+      openPersonalNotes,
       enableRoomEncryption,
       leaveActiveRoom,
       updateMyProfile,
@@ -1057,6 +1313,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       isRestoringSession,
       rooms,
       activeRoomId,
+      personalNotesRoomId,
+      isOpeningPersonalNotes,
       syncStatus,
       syncError,
       replyToMessage,
@@ -1079,6 +1337,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       declineInvite,
       joinRoomByIdOrAlias,
       createNewRoom,
+      openPersonalNotes,
       enableRoomEncryption,
       leaveActiveRoom,
       updateMyProfile,

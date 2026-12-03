@@ -1,90 +1,69 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
-  CheckCircle2,
-  KeyRound,
+  Image as ImageIcon,
   Loader2,
-  Paperclip,
+  NotebookPen,
   RefreshCw,
-  Server,
-  ShieldCheck,
-  UserPlus,
+  X,
 } from 'lucide-react';
-import { DEFAULT_HOMESERVER, discoverHomeserver, MatrixApiError } from '../../api/matrix';
+import { DEFAULT_HOMESERVER, MatrixApiError } from '../../api/matrix';
 import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
-import type { DiscoveredServerInfo } from '../../types';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { LocaleToggle } from '../common/LocaleToggle';
 import { BrandIcon } from '../common/BrandIcon';
 import { RegisterModal } from '../modals/RegisterModal';
 
-type AuthMode = 'password' | 'token';
+type ActiveAuthModal = null | 'login' | 'register';
 
 export const LoginView: React.FC = () => {
-  const { signInWithPassword, signInWithToken } = useChat();
+  const { signInWithPassword } = useChat();
   const { t } = useI18n();
 
-  const [serverInput, setServerInput] = useState(DEFAULT_HOMESERVER);
-  const [registerOpen, setRegisterOpen] = useState(false);
-  const [authMode, setAuthMode] = useState<AuthMode>('password');
+  const [activeModal, setActiveModal] = useState<ActiveAuthModal>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [accessToken, setAccessToken] = useState('');
-
-  const [discovering, setDiscovering] = useState(false);
-  const [discovered, setDiscovered] = useState<DiscoveredServerInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const handleDiscover = async () => {
-    setErrorMessage(null);
-    if (!serverInput.trim()) {
-      setErrorMessage(t.auth.errorEmptyServer);
-      return;
-    }
-    setDiscovering(true);
-    setDiscovered(null);
-    try {
-      const info = await discoverHomeserver(serverInput);
-      setDiscovered(info);
-    } catch (err) {
-      if (err instanceof TypeError) {
-        setErrorMessage(t.auth.errorCorsOrNetwork);
-      } else {
-        setErrorMessage(err instanceof Error ? err.message : t.auth.errorCorsOrNetwork);
+  const loginOpen = activeModal === 'login';
+  const registerOpen = activeModal === 'register';
+
+  useEffect(() => {
+    if (!loginOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !submitting) {
+        setActiveModal(null);
       }
-    } finally {
-      setDiscovering(false);
-    }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [loginOpen, submitting]);
+
+  const openLoginModal = () => {
+    setErrorMessage(null);
+    setActiveModal('login');
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const openRegisterModal = () => {
+    setErrorMessage(null);
+    setActiveModal('register');
+  };
+
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMessage(null);
 
-    if (!serverInput.trim()) {
-      setErrorMessage(t.auth.errorEmptyServer);
-      return;
-    }
-
-    if (authMode === 'password' && (!username.trim() || !password)) {
+    if (!username.trim() || !password) {
       setErrorMessage(t.auth.errorEmptyCredentials);
-      return;
-    }
-
-    if (authMode === 'token' && !accessToken.trim()) {
-      setErrorMessage(t.auth.errorEmptyToken);
       return;
     }
 
     setSubmitting(true);
     try {
-      if (authMode === 'password') {
-        await signInWithPassword(serverInput, username, password);
-      } else {
-        await signInWithToken(serverInput, accessToken);
-      }
+      await signInWithPassword(DEFAULT_HOMESERVER, username.trim(), password);
+      setActiveModal(null);
     } catch (err) {
       if (err instanceof MatrixApiError) {
         setErrorMessage(err.errcode ? `${err.message} (${err.errcode})` : err.message);
@@ -99,258 +78,197 @@ export const LoginView: React.FC = () => {
   };
 
   return (
-    <div className="min-h-dvh h-dvh overflow-y-auto bg-[#F6F7F9] text-slate-900 dark:bg-[#0B0F14] dark:text-slate-100 flex flex-col">
-      {/* Top Header */}
-      <header className="w-full max-w-6xl mx-auto px-6 py-5 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 shrink-0">
-          <BrandIcon size="sm" />
-          <span className="text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            {t.common.appName}
-          </span>
-        </div>
-        <div className="flex items-center gap-3 shrink-0">
-          <LocaleToggle />
-          <ThemeToggle compact />
+    <div className="min-h-dvh h-dvh overflow-y-auto bg-[#FBFBFD] text-slate-950 dark:bg-[#090C10] dark:text-slate-100 flex flex-col">
+      {/* Minimalist Apple-style Top Bar */}
+      <header className="sticky top-0 z-20 bg-[#FBFBFD]/80 dark:bg-[#090C10]/75 backdrop-blur-xl border-b border-slate-200/50 dark:border-white/[0.06]">
+        <div className="w-full max-w-5xl mx-auto h-16 px-5 sm:px-8 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2.5 shrink-0">
+            <BrandIcon size="sm" />
+            <span className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
+              {t.common.appName}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            <div className="hidden sm:flex items-center gap-1.5 mr-1">
+              <LocaleToggle />
+              <ThemeToggle compact />
+            </div>
+
+            <button
+              type="button"
+              onClick={openLoginModal}
+              className="h-9 px-4 rounded-full text-[13px] font-medium text-slate-700 hover:text-slate-950 hover:bg-slate-200/60 dark:text-slate-200 dark:hover:text-white dark:hover:bg-white/10 transition-colors whitespace-nowrap"
+            >
+              {t.auth.loginButton}
+            </button>
+
+            <button
+              type="button"
+              onClick={openRegisterModal}
+              className="h-9 px-4 rounded-full bg-teal-700 hover:bg-teal-800 active:scale-[0.99] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-[13px] font-medium transition-all whitespace-nowrap shadow-xs"
+            >
+              {t.auth.registerButton}
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Split Workspace */}
-      <main className="flex-1 w-full max-w-6xl mx-auto px-6 py-6 lg:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-        {/* Left Protocol Overview Column */}
-        <section className="lg:col-span-6 space-y-8">
-          <div className="space-y-3">
-            <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-slate-50 leading-tight [text-wrap:balance]">
-              {t.auth.protocolNoticeTitle}
+      {/* Main Centered Showcase */}
+      <main className="flex-1 w-full max-w-5xl mx-auto px-5 sm:px-8 py-14 sm:py-20 flex flex-col items-center justify-center">
+        {/* Hero */}
+        <section className="relative w-full max-w-2xl mx-auto text-center space-y-6">
+          <div className="relative mx-auto w-fit">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-6 rounded-full bg-teal-500/15 dark:bg-teal-400/12 blur-2xl"
+            />
+            <div className="relative drop-shadow-sm">
+              <BrandIcon size="lg" />
+            </div>
+          </div>
+
+          <div className="space-y-4">
+            <h1 className="text-4xl sm:text-5xl lg:text-[56px] font-semibold tracking-[-0.03em] leading-[1.08] text-slate-950 dark:text-white [text-wrap:balance]">
+              {t.auth.landingHeadline}
             </h1>
-            <p className="text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-xl">
-              {t.auth.protocolNoticeBody}
+            <p className="text-base sm:text-lg text-slate-500 dark:text-slate-400 leading-relaxed max-w-xl mx-auto [text-wrap:balance]">
+              {t.auth.landingSubtitle}
             </p>
           </div>
 
-          <div className="divide-y divide-slate-200/80 dark:divide-slate-800/80 border-t border-b border-slate-200/80 dark:border-slate-800/80">
-            <div className="py-5 flex items-start gap-4">
-              <div className="mt-0.5 h-9 w-9 rounded-lg bg-teal-600/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300 flex items-center justify-center shrink-0">
-                <RefreshCw className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t.auth.featureSyncTitle}
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {t.auth.featureSyncDesc}
-                </p>
-              </div>
-            </div>
-
-            <div className="py-5 flex items-start gap-4">
-              <div className="mt-0.5 h-9 w-9 rounded-lg bg-teal-600/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300 flex items-center justify-center shrink-0">
-                <Paperclip className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t.auth.featureMediaTitle}
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {t.auth.featureMediaDesc}
-                </p>
-              </div>
-            </div>
-
-            <div className="py-5 flex items-start gap-4">
-              <div className="mt-0.5 h-9 w-9 rounded-lg bg-teal-600/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300 flex items-center justify-center shrink-0">
-                <ShieldCheck className="h-4 w-4" aria-hidden="true" />
-              </div>
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  {t.auth.featureE2eeTitle}
-                </h2>
-                <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                  {t.auth.featureE2eeDesc}
-                </p>
-              </div>
-            </div>
+          {/* Mobile locale & theme controls */}
+          <div className="flex sm:hidden items-center justify-center gap-2 pt-1">
+            <LocaleToggle />
+            <ThemeToggle compact />
           </div>
         </section>
 
-        {/* Right Sign-In Card */}
-        <section className="lg:col-span-6">
-          <div className="rounded-2xl bg-white dark:bg-[#131922] border border-slate-200/90 dark:border-slate-800 p-6 sm:p-8 shadow-xs">
-            <div className="space-y-1.5 mb-6">
-              <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50">
-                {t.auth.title}
+        {/* Three Concise Feature Cards */}
+        <section className="w-full max-w-4xl mx-auto mt-14 sm:mt-20 grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+          <div className="rounded-3xl bg-white/85 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] p-6 sm:p-7 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="h-10 w-10 rounded-2xl bg-teal-600/10 dark:bg-teal-400/12 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+              <RefreshCw className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                {t.auth.featureSyncTitle}
               </h2>
-              <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-                {t.auth.subtitle}
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.auth.featureSyncDesc}
               </p>
             </div>
+          </div>
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-              {/* Homeserver input + .well-known probe */}
-              <div className="space-y-2">
+          <div className="rounded-3xl bg-white/85 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] p-6 sm:p-7 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="h-10 w-10 rounded-2xl bg-teal-600/10 dark:bg-teal-400/12 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+              <ImageIcon className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                {t.auth.featureMediaTitle}
+              </h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.auth.featureMediaDesc}
+              </p>
+            </div>
+          </div>
+
+          <div className="rounded-3xl bg-white/85 dark:bg-white/[0.03] border border-slate-200/70 dark:border-white/[0.08] p-6 sm:p-7 space-y-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+            <div className="h-10 w-10 rounded-2xl bg-teal-600/10 dark:bg-teal-400/12 text-teal-700 dark:text-teal-300 flex items-center justify-center">
+              <NotebookPen className="h-4.5 w-4.5" aria-hidden="true" />
+            </div>
+            <div className="space-y-1.5">
+              <h2 className="text-[15px] font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+                {t.auth.featureAssistantTitle}
+              </h2>
+              <p className="text-sm text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.auth.featureAssistantDesc}
+              </p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      {/* Frosted-Glass Login Modal (Username & Password Only) */}
+      {loginOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.auth.modalLoginTitle}
+          className="fixed inset-0 z-50 bg-slate-950/25 dark:bg-black/55 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto"
+          onClick={() => {
+            if (!submitting) setActiveModal(null);
+          }}
+        >
+          <div
+            className="relative w-full max-w-[400px] rounded-[28px] bg-white/90 dark:bg-[#141A22]/90 backdrop-blur-2xl border border-white/70 dark:border-white/10 shadow-[0_24px_80px_-16px_rgba(15,23,42,0.28)] dark:shadow-[0_24px_80px_-16px_rgba(0,0,0,0.65)] p-7 sm:p-8 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              disabled={submitting}
+              onClick={() => setActiveModal(null)}
+              aria-label={t.common.close}
+              className="absolute right-5 top-5 h-8 w-8 rounded-full bg-slate-100/90 hover:bg-slate-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center transition-colors"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+
+            <div className="flex flex-col items-center text-center space-y-3 mb-7">
+              <BrandIcon size="md" />
+              <div className="space-y-1">
+                <h2 className="text-xl font-semibold tracking-tight text-slate-950 dark:text-white">
+                  {t.auth.modalLoginTitle}
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {t.auth.modalLoginSubtitle}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleLoginSubmit} className="space-y-4">
+              <div className="space-y-1.5">
                 <label
-                  htmlFor="homeserver-input"
-                  className="block text-sm font-medium text-slate-800 dark:text-slate-200"
+                  htmlFor="login-username-input"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 px-0.5"
                 >
-                  {t.auth.homeserverLabel}
+                  {t.auth.usernameLabel}
                 </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <Server
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="homeserver-input"
-                      type="text"
-                      autoComplete="url"
-                      value={serverInput}
-                      onChange={(e) => {
-                        setServerInput(e.target.value);
-                        setDiscovered(null);
-                      }}
-                      placeholder={t.auth.homeserverPlaceholder}
-                      className="w-full h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleDiscover}
-                    disabled={discovering || submitting}
-                    className="h-11 px-4 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-2"
-                  >
-                    {discovering && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                    <span>{discovering ? t.auth.discovering : t.auth.discoverButton}</span>
-                  </button>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400">{t.auth.homeserverHint}</p>
-
-                {discovered && (
-                  <div className="mt-2 rounded-xl bg-teal-50/70 dark:bg-teal-950/30 border border-teal-200/80 dark:border-teal-800/60 px-3.5 py-2.5 text-xs space-y-1">
-                    <div className="flex items-center gap-2 font-medium text-teal-800 dark:text-teal-200">
-                      <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      <span>
-                        {discovered.viaWellKnown
-                          ? t.auth.discoveredViaWellKnown
-                          : t.auth.discoveredDirect}
-                      </span>
-                    </div>
-                    <div className="font-mono text-slate-700 dark:text-slate-300 break-all">
-                      {discovered.baseUrl}
-                    </div>
-                    {discovered.versions.length > 0 && (
-                      <div className="text-slate-500 dark:text-slate-400">
-                        {t.auth.serverVersions}:{' '}
-                        <span className="font-mono tabular-nums">
-                          {discovered.versions.slice(-4).join(' · ')}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <input
+                  id="login-username-input"
+                  type="text"
+                  autoFocus
+                  autoComplete="username"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t.auth.usernamePlaceholder}
+                  className="w-full h-11 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-100/75 dark:bg-white/[0.06] px-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-white/[0.09] focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-4 focus:ring-teal-600/12 transition-colors"
+                />
               </div>
 
-              {/* Auth Mode Segmented Tabs */}
-              <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/70 dark:border-slate-700/60">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('password');
-                    setErrorMessage(null);
-                  }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                    authMode === 'password'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                  }`}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="login-password-input"
+                  className="block text-xs font-medium text-slate-600 dark:text-slate-300 px-0.5"
                 >
-                  {t.auth.tabPassword}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAuthMode('token');
-                    setErrorMessage(null);
-                  }}
-                  className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                    authMode === 'token'
-                      ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
-                  }`}
-                >
-                  {t.auth.tabToken}
-                </button>
+                  {t.auth.passwordLabel}
+                </label>
+                <input
+                  id="login-password-input"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={t.auth.passwordPlaceholder}
+                  className="w-full h-11 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-100/75 dark:bg-white/[0.06] px-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-white/[0.09] focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-4 focus:ring-teal-600/12 transition-colors"
+                />
               </div>
-
-              {authMode === 'password' ? (
-                <div className="space-y-4">
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="username-input"
-                      className="block text-sm font-medium text-slate-800 dark:text-slate-200"
-                    >
-                      {t.auth.usernameLabel}
-                    </label>
-                    <input
-                      id="username-input"
-                      type="text"
-                      autoComplete="username"
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder={t.auth.usernamePlaceholder}
-                      className="w-full h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                    />
-                  </div>
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="password-input"
-                      className="block text-sm font-medium text-slate-800 dark:text-slate-200"
-                    >
-                      {t.auth.passwordLabel}
-                    </label>
-                    <input
-                      id="password-input"
-                      type="password"
-                      autoComplete="current-password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder={t.auth.passwordPlaceholder}
-                      className="w-full h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                    />
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="token-input"
-                    className="block text-sm font-medium text-slate-800 dark:text-slate-200"
-                  >
-                    {t.auth.accessTokenLabel}
-                  </label>
-                  <div className="relative">
-                    <KeyRound
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
-                      aria-hidden="true"
-                    />
-                    <input
-                      id="token-input"
-                      type="password"
-                      autoComplete="off"
-                      value={accessToken}
-                      onChange={(e) => setAccessToken(e.target.value)}
-                      placeholder={t.auth.accessTokenPlaceholder}
-                      className="w-full h-11 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 pl-9 pr-3.5 font-mono text-sm text-slate-900 dark:text-slate-100 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-                    />
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {t.auth.accessTokenHint}
-                  </p>
-                </div>
-              )}
 
               {errorMessage && (
                 <div
                   role="alert"
-                  className="rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 px-3.5 py-3 text-sm text-rose-700 dark:text-rose-200 flex items-start gap-2.5"
+                  className="rounded-2xl bg-rose-50/90 dark:bg-rose-950/45 border border-rose-200/80 dark:border-rose-800/60 px-3.5 py-2.5 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2"
                 >
                   <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
                   <span>{errorMessage}</span>
@@ -360,39 +278,33 @@ export const LoginView: React.FC = () => {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full h-11 rounded-xl bg-teal-700 hover:bg-teal-800 active:bg-teal-900 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-sm font-semibold transition-colors disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap"
+                className="w-full h-11 mt-1 rounded-2xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-sm font-medium transition-all disabled:opacity-60 inline-flex items-center justify-center gap-2 whitespace-nowrap shadow-xs"
               >
                 {submitting && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                <span>{submitting ? t.auth.signingIn : t.auth.signIn}</span>
+                <span>{submitting ? t.auth.signingIn : t.auth.loginButton}</span>
               </button>
             </form>
 
-            {/* Registration Trigger Footer */}
-            <div className="mt-5 pt-5 border-t border-slate-200/80 dark:border-slate-800 flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-500 dark:text-slate-400">
-                {t.auth.noAccountPrompt}
-              </span>
+            <div className="mt-6 pt-5 border-t border-slate-200/70 dark:border-white/[0.08] text-center text-xs text-slate-500 dark:text-slate-400">
+              <span>{t.auth.switchToRegister} </span>
               <button
                 type="button"
-                onClick={() => setRegisterOpen(true)}
-                className="h-9 px-3.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                disabled={submitting}
+                onClick={openRegisterModal}
+                className="font-medium text-teal-700 dark:text-teal-300 hover:underline"
               >
-                <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>{t.auth.openRegisterButton}</span>
+                {t.auth.switchToRegisterAction}
               </button>
             </div>
           </div>
-        </section>
-      </main>
+        </div>
+      )}
 
+      {/* Frosted-Glass Register Modal */}
       <RegisterModal
         open={registerOpen}
-        initialHomeserver={serverInput}
-        onClose={() => setRegisterOpen(false)}
-        onHomeserverSync={(nextServer) => {
-          setServerInput(nextServer);
-          setDiscovered(null);
-        }}
+        onClose={() => setActiveModal(null)}
+        onSwitchToLogin={openLoginModal}
       />
     </div>
   );

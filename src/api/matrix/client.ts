@@ -582,3 +582,41 @@ export async function searchUserDirectoryApi(
   );
 }
 
+export const PERSONAL_NOTES_ACCOUNT_DATA_TYPE = 'im.continuwuity.personal_notes';
+
+export async function getUserAccountData<T = Record<string, unknown>>(
+  session: MatrixSession,
+  eventType: string,
+): Promise<T | null> {
+  try {
+    return await matrixRequest<T>(
+      session.homeserverUrl,
+      `/_matrix/client/v3/user/${encodeURIComponent(session.userId)}/account_data/${encodeURIComponent(eventType)}`,
+      {
+        method: 'GET',
+        accessToken: session.accessToken,
+      },
+    );
+  } catch (err) {
+    if (err instanceof MatrixApiError && err.status === 404) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function putUserAccountData(
+  session: MatrixSession,
+  eventType: string,
+  content: Record<string, unknown>,
+): Promise<void> {
+  await matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/user/${encodeURIComponent(session.userId)}/account_data/${encodeURIComponent(eventType)}`,
+    {
+      method: 'PUT',
+      accessToken: session.accessToken,
+      body: content,
+    },
+  );
+}

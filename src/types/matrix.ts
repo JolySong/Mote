@@ -92,6 +92,11 @@ export interface MatrixRelatesTo {
   event_id?: string;
 }
 
+export interface MatrixMentions {
+  user_ids?: string[];
+  room?: boolean;
+}
+
 export interface MatrixMessageContent {
   msgtype: MatrixMsgType | string;
   body: string;
@@ -101,6 +106,7 @@ export interface MatrixMessageContent {
   url?: string;
   info?: MatrixMediaInfo;
   'm.relates_to'?: MatrixRelatesTo;
+  'm.mentions'?: MatrixMentions;
 }
 
 export interface MatrixEncryptedContent {

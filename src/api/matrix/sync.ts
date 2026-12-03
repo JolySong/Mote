@@ -11,12 +11,30 @@ import type {
   RoomMember,
   SyncStatus,
 } from '../../types';
-import { MatrixApiError, syncOnce } from './client';
+import { MatrixApiError, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, syncOnce } from './client';
 
 export function formatMatrixLocalpart(userId: string): string {
   if (!userId.startsWith('@')) return userId;
   const colonIdx = userId.indexOf(':');
   return colonIdx > 1 ? userId.slice(1, colonIdx) : userId.slice(1);
+}
+
+const DEFAULT_ASSISTANT_NAMES = new Set([
+  '个人助手',
+  'personal assistant',
+  'personal notes',
+]);
+
+export function isDefaultAssistantRoomName(name?: string): boolean {
+  const normalized = (name || '').trim().toLowerCase();
+  return !normalized || DEFAULT_ASSISTANT_NAMES.has(normalized);
+}
+
+export function resolvePersonalAssistantName(
+  roomName: string | undefined,
+  localizedDefault: string,
+): string {
+  return isDefaultAssistantRoomName(roomName) ? localizedDefault : roomName!.trim();
 }
 
 export function stripReplyFallback(body: string, hasReply: boolean): string {
@@ -78,6 +96,19 @@ export function timelineEventToChatMessage(
   const rawBody = typeof content.body === 'string' ? content.body : '';
   const body = stripReplyFallback(rawBody, Boolean(replyToEventId));
 
+  const rawMentions = content['m.mentions'];
+  const mentionUserIds = Array.isArray(rawMentions?.user_ids)
+    ? rawMentions.user_ids.filter((id): id is string => typeof id === 'string')
+    : undefined;
+  const mentionRoom = rawMentions?.room === true ? true : undefined;
+  const mentions =
+    (mentionUserIds && mentionUserIds.length > 0) || mentionRoom
+      ? {
+          userIds: mentionUserIds,
+          room: mentionRoom,
+        }
+      : undefined;
+
   return {
     id: ev.event_id,
     txnId: ev.unsigned?.transaction_id,
@@ -91,6 +122,7 @@ export function timelineEventToChatMessage(
     mxcUrl: typeof content.url === 'string' ? content.url : undefined,
     mediaInfo: content.info,
     replyToEventId,
+    mentions,
     status: 'sent',
   };
 }
@@ -254,6 +286,15 @@ export function extractDirectRoomIds(sync: MatrixSyncResponse): Set<string> | nu
   return ids;
 }
 
+export function extractPersonalNotesRoomId(sync: MatrixSyncResponse): string | null {
+  const events = sync.account_data?.events;
+  if (!events) return null;
+  const notesEv = events.find((e) => e.type === PERSONAL_NOTES_ACCOUNT_DATA_TYPE);
+  if (!notesEv || !notesEv.content) return null;
+  const roomId = notesEv.content.room_id;
+  return typeof roomId === 'string' && roomId.startsWith('!') ? roomId : null;
+}
+
 export function mergeSyncIntoRooms(
   prevRooms: Record<string, ChatRoom>,
   sync: MatrixSyncResponse,
@@ -412,6 +453,10 @@ function applyEphemeralEvents(
             } else {
               room.readReceipts[existingEventId] = filtered;
             }
+          }
+          const targetMsg = room.messages.find((m) => m.id === eventId);
+          if (targetMsg && targetMsg.senderId === readerId) {
+            continue;
           }
           const current = room.readReceipts[eventId] || [];
           room.readReceipts[eventId] = [

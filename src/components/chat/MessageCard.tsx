@@ -11,6 +11,7 @@ import {
 import type { ChatMessage, ChatRoom } from '../../types';
 import { formatClockTime, interpolate, useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
+import { useChat } from '../../store/chatStore';
 import { Avatar } from '../common/Avatar';
 import { MessageContent } from './MessageContent';
 import { MediaRenderer } from './MediaRenderer';
@@ -36,12 +37,15 @@ export const MessageCard: React.FC<MessageCardProps> = ({
   onRetry,
   onRemoveFailed,
 }) => {
+  const { session } = useChat();
   const { locale, t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const member = room.members[message.senderId];
   const senderName = member?.displayName || formatMatrixLocalpart(message.senderId);
-  const receipts = room.readReceipts[message.id] || [];
+  const receipts = (room.readReceipts[message.id] || []).filter(
+    (r) => r.userId !== message.senderId,
+  );
 
   const isMediaOrEncrypted =
     message.type === 'encrypted' ||
@@ -49,6 +53,23 @@ export const MessageCard: React.FC<MessageCardProps> = ({
     message.msgtype === 'm.video' ||
     message.msgtype === 'm.audio' ||
     message.msgtype === 'm.file';
+
+  const hasImageCaption = Boolean(
+    message.msgtype === 'm.image' &&
+      message.filename &&
+      message.body &&
+      message.body.trim() !== message.filename.trim(),
+  );
+
+  const isStandaloneImage =
+    message.type !== 'redacted' &&
+    message.msgtype === 'm.image' &&
+    !message.replyToEventId &&
+    !hasImageCaption &&
+    message.status !== 'failed';
+
+  const showInlineMeta =
+    isGroupedWithPrev || message.status === 'sending' || message.status === 'uploading';
 
   const handleCopyText = async () => {
     if (!message.body) return;
@@ -176,12 +197,16 @@ export const MessageCard: React.FC<MessageCardProps> = ({
           }`}
         >
           <div
-            className={`rounded-2xl px-4 py-3 border transition-colors ${
+            className={`rounded-2xl border transition-colors ${
+              isStandaloneImage ? 'p-1.5' : 'px-4 py-3'
+            } ${
               message.status === 'failed'
                 ? 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/80'
-                : isOwn
-                  ? 'bg-[#E6F4F1] dark:bg-[#132A2B] border-teal-700/15 dark:border-teal-400/20'
-                  : 'bg-white dark:bg-[#141B24] border-slate-200/90 dark:border-slate-800'
+                : isStandaloneImage
+                  ? 'bg-white/80 dark:bg-[#141B24]/90 border-slate-200/80 dark:border-slate-800/90'
+                  : isOwn
+                    ? 'bg-[var(--chat-own-bg)] dark:bg-[var(--chat-own-bg-dark)] border-teal-700/15 dark:border-teal-400/20'
+                    : 'bg-white dark:bg-[#141B24] border-slate-200/90 dark:border-slate-800'
             } ${
               message.status === 'sending' || message.status === 'uploading'
                 ? 'opacity-90'
@@ -197,35 +222,47 @@ export const MessageCard: React.FC<MessageCardProps> = ({
             ) : isMediaOrEncrypted ? (
               <MediaRenderer message={message} />
             ) : (
-              <MessageContent body={message.body} isOwn={isOwn} />
+              <MessageContent
+                body={message.body}
+                isOwn={isOwn}
+                roomMembers={room.members}
+                selfUserId={session?.userId}
+                mentions={message.mentions}
+              />
             )}
 
             {/* Inline Status Row for grouped timestamp or delivery state */}
-            <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px]">
-              {isGroupedWithPrev && (
-                <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
-                  {formatClockTime(message.timestamp, locale)}
-                </span>
-              )}
-
-              {message.status === 'sending' && (
-                <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  <span>{t.chat.statusSending}</span>
-                </span>
-              )}
-
-              {message.status === 'uploading' && (
-                <span className="inline-flex items-center gap-1 font-mono tabular-nums text-teal-700 dark:text-teal-300">
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                  <span>
-                    {interpolate(t.chat.statusUploading, {
-                      progress: message.uploadProgress ?? 0,
-                    })}
+            {showInlineMeta && (
+              <div
+                className={`mt-1.5 flex items-center justify-end gap-2 text-[11px] ${
+                  isStandaloneImage ? 'px-1.5 pb-0.5' : ''
+                }`}
+              >
+                {isGroupedWithPrev && (
+                  <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
+                    {formatClockTime(message.timestamp, locale)}
                   </span>
-                </span>
-              )}
-            </div>
+                )}
+
+                {message.status === 'sending' && (
+                  <span className="inline-flex items-center gap-1 text-slate-500 dark:text-slate-400">
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    <span>{t.chat.statusSending}</span>
+                  </span>
+                )}
+
+                {message.status === 'uploading' && (
+                  <span className="inline-flex items-center gap-1 font-mono tabular-nums text-teal-700 dark:text-teal-300">
+                    <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                    <span>
+                      {interpolate(t.chat.statusUploading, {
+                        progress: message.uploadProgress ?? 0,
+                      })}
+                    </span>
+                  </span>
+                )}
+              </div>
+            )}
 
             {/* Delivery Error Bar + Retry */}
             {message.status === 'failed' && (

@@ -15,18 +15,21 @@ import {
 import type { ChatRoom, RoomJoinRule } from '../../types';
 import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
+import { resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
 interface RoomInspectorProps {
   room: ChatRoom;
+  isPersonalNotes?: boolean;
   onClose: () => void;
   onOpenInvite: () => void;
 }
 
 export const RoomInspector: React.FC<RoomInspectorProps> = ({
   room,
+  isPersonalNotes = false,
   onClose,
   onOpenInvite,
 }) => {
@@ -78,7 +81,11 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
   }, [room.members]);
 
   const startEditing = () => {
-    setNameInput(room.name || '');
+    setNameInput(
+      isPersonalNotes
+        ? resolvePersonalAssistantName(room.name, t.assistant.name)
+        : room.name || '',
+    );
     setTopicInput(room.topic || '');
     setJoinRuleInput(room.joinRule || 'invite');
     setAvatarFile(null);
@@ -194,15 +201,17 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
         {/* Quick Actions: Invite + Room Settings */}
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            type="button"
-            onClick={onOpenInvite}
-            className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
-          >
-            <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>{t.invite.buttonLabel}</span>
-          </button>
+        <div className={isPersonalNotes ? 'grid grid-cols-1 gap-2' : 'grid grid-cols-2 gap-2'}>
+          {!isPersonalNotes && (
+            <button
+              type="button"
+              onClick={onOpenInvite}
+              className="h-9 px-3 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+            >
+              <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.invite.buttonLabel}</span>
+            </button>
+          )}
 
           <button
             type="button"

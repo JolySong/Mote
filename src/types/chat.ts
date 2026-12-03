@@ -30,6 +30,17 @@ export interface MessageReplyPreview {
   msgtype?: string;
 }
 
+export interface MessageMentionTarget {
+  userId: string;
+  displayName: string;
+}
+
+export interface MessageMentions {
+  userIds?: string[];
+  room?: boolean;
+  targets?: MessageMentionTarget[];
+}
+
 export interface ChatMessage {
   id: string; // event_id once confirmed, or local txnId while optimistic
   txnId?: string;
@@ -47,6 +58,7 @@ export interface ChatMessage {
   encryptionSessionId?: string;
   encryptionDeviceId?: string;
   replyToEventId?: string;
+  mentions?: MessageMentions;
   status: MessageDeliveryStatus;
   uploadProgress?: number; // 0..100
   errorMessage?: string;
@@ -54,6 +66,7 @@ export interface ChatMessage {
     body: string;
     file?: File;
     replyToEventId?: string;
+    mentions?: MessageMentions;
   };
 }
 

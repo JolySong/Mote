@@ -73,9 +73,9 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
   if (isImage) {
     return (
       <div className="space-y-2">
-        <div className="relative overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-100 dark:bg-slate-900 max-w-sm">
+        <div className="relative inline-block max-w-[min(22rem,100%)] overflow-hidden rounded-xl">
           {loading && !url ? (
-            <div className="h-44 w-64 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="h-44 w-60 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               <span>{t.media.loadingMedia}</span>
             </div>
@@ -93,28 +93,26 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
                   downloadUrl: url,
                 })
               }
-              className="block w-full text-left focus-visible:outline-2 focus-visible:outline-teal-600 cursor-zoom-in"
+              className="block text-left focus-visible:outline-2 focus-visible:outline-teal-600 cursor-zoom-in rounded-xl overflow-hidden"
             >
               <img
                 src={url}
-                alt={filename}
+                alt={hasCaption ? message.body : filename}
                 referrerPolicy="no-referrer"
                 onError={() => setImgBroken(true)}
-                className="max-h-72 w-full object-contain bg-slate-100/70 dark:bg-slate-950/60"
+                className="block max-h-80 max-w-full w-auto h-auto rounded-xl object-contain"
               />
             </button>
           ) : (
-            <div className="h-36 w-64 px-4 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="h-36 w-60 px-4 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500 dark:text-slate-400">
               <ImageIcon className="h-5 w-5" aria-hidden="true" />
-              <span className="font-medium truncate max-w-full">{filename}</span>
               <span>{t.media.mediaError}</span>
             </div>
           )}
 
           {uploading && (
-            <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 px-3 py-2 space-y-1">
-              <div className="flex items-center justify-between text-[11px] font-mono tabular-nums text-white">
-                <span className="truncate">{filename}</span>
+            <div className="absolute inset-x-0 bottom-0 bg-slate-950/65 backdrop-blur-xs px-3 py-2 space-y-1">
+              <div className="flex items-center justify-end text-[11px] font-mono tabular-nums text-white">
                 <span>{uploadPct}%</span>
               </div>
               <div className="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
@@ -127,18 +125,8 @@ export const MediaRenderer: React.FC<MediaRendererProps> = ({ message }) => {
           )}
         </div>
 
-        <div className="flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
-          <span className="truncate max-w-[240px]">{filename}</span>
-          {message.mediaInfo?.size ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span className="font-mono tabular-nums">{formatFileSize(message.mediaInfo.size)}</span>
-            </>
-          ) : null}
-        </div>
-
         {hasCaption && (
-          <p className="text-[14.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
+          <p className="px-1 text-[14.5px] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words">
             {message.body}
           </p>
         )}
