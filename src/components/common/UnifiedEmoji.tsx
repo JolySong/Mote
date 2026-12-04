@@ -1,33 +1,54 @@
 import React, { useState } from 'react';
 import { parse } from '@twemoji/parser';
 
-const PRIMARY_BASE = 'https://cdn.jsdelivr.net/gh/jdecked/twemoji@latest/assets/svg/';
-const FALLBACK_BASE = 'https://fastly.jsdelivr.net/gh/jdecked/twemoji@latest/assets/svg/';
+// Apple 画风资源：npmmirror 文件 CDN 为主源（国内稳定），jsdelivr 为备用镜像
+const MIRROR_BASES = [
+  'https://registry.npmmirror.com/emoji-datasource-apple/15.1.2/files/img/apple/64/',
+  'https://cdn.jsdelivr.net/npm/emoji-datasource-apple@15.1.2/img/apple/64/',
+];
 
 const ASCII_ONLY_REGEX = /^[\x00-\x7F]*$/;
-const emojiAssetCache = new Map<string, string | null>();
+const emojiAssetCache = new Map<string, string[] | null>();
 
-/**
- * Extracts the Twemoji SVG filename (e.g. `1f600.svg`) for a single emoji string.
- */
-function resolveSvgFilename(emoji: string): string | null {
+// Apple 资源对 FE0F 的收录与 Twemoji 命名不完全一致，
+// 依次尝试原始序列、去除 FE0F、末尾补 FE0F 三种文件名
+function resolvePngCandidates(emoji: string): string[] | null {
   if (!emoji) return null;
   if (emojiAssetCache.has(emoji)) {
     return emojiAssetCache.get(emoji) ?? null;
   }
 
   const entities = parse(emoji, { assetType: 'svg' });
-  let filename: string | null = null;
-  if (entities.length > 0 && entities[0].url) {
-    const idx = entities[0].url.lastIndexOf('/');
-    filename = idx >= 0 ? entities[0].url.slice(idx + 1) : null;
+  if (entities.length === 0 || !entities[0].url) {
+    emojiAssetCache.set(emoji, null);
+    return null;
+  }
+
+  const url = entities[0].url;
+  const twemojiName = url.slice(url.lastIndexOf('/') + 1).replace(/\.svg$/, '');
+
+  // Apple 数据源文件名要求每个码点 4 位补零，且按键帽（如 1️⃣）在 20e3 前含 fe0f
+  const padded = twemojiName
+    .split('-')
+    .map((p) => p.padStart(4, '0'))
+    .join('-');
+  const parts = padded.split('-');
+
+  const candidates: string[] = [padded];
+  const withoutFe0f = parts.filter((p) => p !== 'fe0f').join('-');
+  if (withoutFe0f !== padded) {
+    candidates.push(withoutFe0f);
+  } else if (parts.length === 3 && parts[2] === '20e3') {
+    candidates.push([parts[0], 'fe0f', parts[2]].join('-'));
+  } else if (parts.length === 1) {
+    candidates.push(`${padded}-fe0f`);
   }
 
   if (emojiAssetCache.size > 4000) {
     emojiAssetCache.clear();
   }
-  emojiAssetCache.set(emoji, filename);
-  return filename;
+  emojiAssetCache.set(emoji, candidates);
+  return candidates;
 }
 
 /**
@@ -56,18 +77,18 @@ interface EmojiIconProps {
 }
 
 /**
- * Renders a unified cross-platform Twemoji SVG for any Unicode emoji.
- * Automatically preserves native Unicode text on copy (`alt={emoji}`), tries a secondary
- * mirror if the primary CDN fails, and gracefully falls back to native Unicode offline.
+ * Renders a unified cross-platform Apple-style emoji PNG for any Unicode emoji.
+ * Automatically preserves native Unicode text on copy (`alt={emoji}`), tries
+ * alternate FE0F filenames and a secondary mirror on load failure, and
+ * gracefully falls back to native Unicode offline.
  */
 export const EmojiIcon: React.FC<EmojiIconProps> = React.memo(
   ({ emoji, sizeClass = 'h-[1.22em] w-[1.22em]', className = '', title }) => {
-    const filename = resolveSvgFilename(emoji);
-    const [stage, setStage] = useState<'primary' | 'fallback' | 'native'>(
-      filename ? 'primary' : 'native',
-    );
+    const candidates = resolvePngCandidates(emoji);
+    const [stage, setStage] = useState(0);
+    const totalStages = candidates ? candidates.length * MIRROR_BASES.length : 0;
 
-    if (!filename || stage === 'native') {
+    if (!candidates || stage >= totalStages) {
       return (
         <span className={`inline-block leading-none ${className}`} title={title}>
           {emoji}
@@ -75,7 +96,7 @@ export const EmojiIcon: React.FC<EmojiIconProps> = React.memo(
       );
     }
 
-    const src = `${stage === 'primary' ? PRIMARY_BASE : FALLBACK_BASE}${filename}`;
+    const src = `${MIRROR_BASES[Math.floor(stage / candidates.length)]}${candidates[stage % candidates.length]}.png`;
 
     return (
       <img
@@ -86,7 +107,7 @@ export const EmojiIcon: React.FC<EmojiIconProps> = React.memo(
         loading="lazy"
         decoding="async"
         onError={() => {
-          setStage((prev) => (prev === 'primary' ? 'fallback' : 'native'));
+          setStage((prev) => prev + 1);
         }}
         className={`inline-block shrink-0 object-contain select-text align-[-0.2em] ${sizeClass} ${className}`}
       />

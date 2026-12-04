@@ -85,10 +85,11 @@ export default defineConfig(() => {
               },
             },
             {
-              urlPattern: /^https:\/\/(cdn|fastly)\.jsdelivr\.net\/gh\/jdecked\/twemoji.*/i,
+              urlPattern:
+                /^https:\/\/(registry\.npmmirror\.com\/emoji-datasource-apple|cdn\.jsdelivr\.net\/npm\/emoji-datasource-apple).*/i,
               handler: 'CacheFirst',
               options: {
-                cacheName: 'twemoji-svg-cache',
+                cacheName: 'apple-emoji-png-cache',
                 expiration: {
                   maxEntries: 2000,
                   maxAgeSeconds: 60 * 60 * 24 * 365,
