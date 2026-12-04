@@ -1,5 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CornerUpLeft, Paperclip, Pencil, SendHorizontal, Users, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Check,
+  CornerUpLeft,
+  Paperclip,
+  Pencil,
+  SendHorizontal,
+  Smile,
+  Users,
+  X,
+} from 'lucide-react';
 import type {
   ChatRoom,
   MessageMentionTarget,
@@ -13,6 +22,10 @@ import { useTypingNotifier } from '../../hooks/useTypingNotifier';
 import { readRoomDraft, saveRoomDraft } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
 import { AttachmentTray } from './AttachmentTray';
+
+const EmojiPickerPopover = lazy(() =>
+  import('./EmojiPickerPopover').then((m) => ({ default: m.EmojiPickerPopover })),
+);
 
 interface ComposerProps {
   room: ChatRoom;
@@ -79,6 +92,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
 
   const [text, setText] = useState(() => readRoomDraft(session?.userId, room.roomId));
   const [compressImages, setCompressImages] = useState(true);
+  const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [activeMention, setActiveMention] = useState<ActiveMentionToken | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
@@ -95,6 +109,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
   // Restore per-room draft & reset mention tracking when switching rooms
   useEffect(() => {
     setActiveMention(null);
+    setEmojiPickerOpen(false);
     setHighlightedIndex(0);
     selectedMentionsRef.current.clear();
     if (!editingMessage) {
@@ -251,6 +266,32 @@ const ComposerBase: React.FC<ComposerProps> = ({
       el.setSelectionRange(nextCursor, nextCursor);
     });
   };
+
+  const handleInsertEmoji = useCallback(
+    (emoji: string) => {
+      const el = textareaRef.current;
+      setText((prev) => {
+        const start = el?.selectionStart ?? prev.length;
+        const end = el?.selectionEnd ?? prev.length;
+        const next = `${prev.slice(0, start)}${emoji}${prev.slice(end)}`;
+        const nextCursor = start + emoji.length;
+        window.requestAnimationFrame(() => {
+          if (!textareaRef.current) return;
+          textareaRef.current.focus();
+          textareaRef.current.setSelectionRange(nextCursor, nextCursor);
+        });
+        return next;
+      });
+      if (!isPersonalNotes && !editingMessage) {
+        notifyTyping();
+      }
+    },
+    [isPersonalNotes, editingMessage, notifyTyping],
+  );
+
+  const handleCloseEmojiPicker = useCallback(() => {
+    setEmojiPickerOpen(false);
+  }, []);
 
   const resolveDraftMentions = (draftText: string): MessageMentions | undefined => {
     if (isPersonalNotes || !draftText.includes('@')) return undefined;
@@ -476,6 +517,16 @@ const ComposerBase: React.FC<ComposerProps> = ({
           </div>
         )}
 
+        {/* Lazy-loaded Full Unicode Emoji Picker Popover */}
+        {emojiPickerOpen && (
+          <Suspense fallback={null}>
+            <EmojiPickerPopover
+              onSelect={handleInsertEmoji}
+              onClose={handleCloseEmojiPicker}
+            />
+          </Suspense>
+        )}
+
         <div className="rounded-2xl bg-white dark:bg-[#141B24] border border-slate-200/90 dark:border-slate-800 p-3 shadow-xs">
           {/* Editing Context Strip */}
           {editingMessage && (
@@ -563,6 +614,22 @@ const ComposerBase: React.FC<ComposerProps> = ({
                 </button>
               </>
             )}
+
+            <button
+              type="button"
+              onMouseDown={(e) => e.stopPropagation()}
+              onClick={() => setEmojiPickerOpen((v) => !v)}
+              title={t.composer.emojiTrigger}
+              aria-label={t.composer.emojiTrigger}
+              aria-pressed={emojiPickerOpen}
+              className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+                emojiPickerOpen
+                  ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
+                  : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Smile className="h-4 w-4" aria-hidden="true" />
+            </button>
 
             <textarea
               ref={textareaRef}

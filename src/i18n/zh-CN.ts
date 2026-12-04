@@ -221,6 +221,18 @@ export interface TranslationDictionary {
     compressImagesOn: string;
     compressImagesOff: string;
     compressImagesHint: string;
+    emojiTrigger: string;
+    emojiSearchPlaceholder: string;
+    emojiEmpty: string;
+    emojiRecent: string;
+    emojiPeople: string;
+    emojiNature: string;
+    emojiFoods: string;
+    emojiActivity: string;
+    emojiPlaces: string;
+    emojiObjects: string;
+    emojiSymbols: string;
+    emojiFlags: string;
   };
   media: {
     loadingMedia: string;
@@ -669,6 +681,18 @@ export const zhCN: TranslationDictionary = {
     compressImagesOn: '智能压缩',
     compressImagesOff: '原图发送',
     compressImagesHint: '切换图片智能压缩发送或保留原图发送',
+    emojiTrigger: '选择表情',
+    emojiSearchPlaceholder: '搜索 Emoji…',
+    emojiEmpty: '未找到匹配的表情',
+    emojiRecent: '最近使用',
+    emojiPeople: '表情与人物',
+    emojiNature: '动物与自然',
+    emojiFoods: '食物与饮品',
+    emojiActivity: '运动与活动',
+    emojiPlaces: '旅行与地点',
+    emojiObjects: '日常物品',
+    emojiSymbols: '常用符号',
+    emojiFlags: '旗帜',
   },
   media: {
     loadingMedia: '正在加载媒体…',

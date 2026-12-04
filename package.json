@@ -11,6 +11,7 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@emoji-mart/data": "^1.2.1",
     "@google/genai": "^2.4.0",
     "@matrix-org/matrix-sdk-crypto-wasm": "^19.1.0",
     "@tailwindcss/vite": "^4.3.3",
