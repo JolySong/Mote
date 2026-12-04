@@ -3,6 +3,7 @@ import { Lock } from 'lucide-react';
 import type { ChatRoom } from '../../types';
 import { formatRoomTimestamp, useI18n } from '../../i18n';
 import { Avatar } from '../common/Avatar';
+import { EmojiText } from '../common/UnifiedEmoji';
 
 interface RoomListItemProps {
   room: ChatRoom;
@@ -103,10 +104,10 @@ const RoomListItemBase: React.FC<RoomListItemProps> = ({
                 <span className="font-semibold text-rose-600 dark:text-rose-400 mr-1">
                   {t.sidebar.draftPrefix}
                 </span>
-                <span>{draftText!.trim()}</span>
+                <EmojiText text={draftText!.trim()} />
               </>
             ) : (
-              preview
+              <EmojiText text={preview} />
             )}
           </p>
           {hasUnread && (

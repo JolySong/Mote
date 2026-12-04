@@ -84,6 +84,20 @@ export default defineConfig(() => {
                 },
               },
             },
+            {
+              urlPattern: /^https:\/\/(cdn|fastly)\.jsdelivr\.net\/gh\/jdecked\/twemoji.*/i,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'twemoji-svg-cache',
+                expiration: {
+                  maxEntries: 2000,
+                  maxAgeSeconds: 60 * 60 * 24 * 365,
+                },
+                cacheableResponse: {
+                  statuses: [0, 200],
+                },
+              },
+            },
           ],
         },
         devOptions: {

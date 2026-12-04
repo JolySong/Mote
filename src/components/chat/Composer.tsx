@@ -21,6 +21,7 @@ import { formatMatrixLocalpart } from '../../api/matrix';
 import { useTypingNotifier } from '../../hooks/useTypingNotifier';
 import { readRoomDraft, saveRoomDraft } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
+import { EmojiText } from '../common/UnifiedEmoji';
 import { AttachmentTray } from './AttachmentTray';
 
 const EmojiPickerPopover = lazy(() =>
@@ -537,7 +538,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
                   <span>{t.composer.editingBanner}</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                  {editingMessage.body}
+                  <EmojiText text={editingMessage.body} />
                 </p>
               </div>
               <button
@@ -562,7 +563,9 @@ const ComposerBase: React.FC<ComposerProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
-                  {replyToMessage.body || replyToMessage.filename || t.sidebar.encryptedPreview}
+                  <EmojiText
+                    text={replyToMessage.body || replyToMessage.filename || t.sidebar.encryptedPreview}
+                  />
                 </p>
               </div>
               <button

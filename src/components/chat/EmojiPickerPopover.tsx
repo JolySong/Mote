@@ -13,6 +13,7 @@ import {
   Utensils,
 } from 'lucide-react';
 import { useI18n } from '../../i18n';
+import { EmojiIcon } from '../common/UnifiedEmoji';
 
 interface EmojiMartEntry {
   id: string;
@@ -256,9 +257,9 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setHoveredEmoji(entry)}
                   onClick={() => handlePick(entry)}
-                  className="h-9 w-full rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/90 text-[21px] leading-none flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
+                  className="h-9 w-full rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/90 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
                 >
-                  {native}
+                  <EmojiIcon emoji={native} sizeClass="h-5.5 w-5.5" className="align-middle" />
                 </button>
               );
             })}
@@ -274,7 +275,11 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
       <div className="h-8 px-3 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
         {hoveredEmoji ? (
           <>
-            <span className="text-base leading-none">{hoveredEmoji.skins[0]?.native}</span>
+            <EmojiIcon
+              emoji={hoveredEmoji.skins[0]?.native || ''}
+              sizeClass="h-4.5 w-4.5"
+              className="align-middle"
+            />
             <span className="truncate">{hoveredEmoji.name}</span>
           </>
         ) : (

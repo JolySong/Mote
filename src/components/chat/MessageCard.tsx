@@ -16,6 +16,7 @@ import type { ChatMessage, ReadReceiptEntry, RoomMember } from '../../types';
 import { formatClockTime, interpolate, useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
+import { EmojiIcon, EmojiText } from '../common/UnifiedEmoji';
 import { MessageContent } from './MessageContent';
 import { MediaRenderer } from './MediaRenderer';
 
@@ -194,13 +195,17 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
           <span className="truncate">{repliedSenderName || t.chat.replyingTo}</span>
         </div>
         <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere]">
-          {repliedMessage
-            ? repliedMessage.type === 'redacted'
-              ? t.chat.messageRedacted
-              : repliedMessage.type === 'encrypted'
-                ? t.sidebar.encryptedPreview
-                : repliedMessage.body || repliedMessage.filename
-            : t.chat.originalMessageUnavailable}
+          {repliedMessage ? (
+            repliedMessage.type === 'redacted' ? (
+              t.chat.messageRedacted
+            ) : repliedMessage.type === 'encrypted' ? (
+              t.sidebar.encryptedPreview
+            ) : (
+              <EmojiText text={repliedMessage.body || repliedMessage.filename || ''} />
+            )
+          ) : (
+            t.chat.originalMessageUnavailable
+          )}
         </p>
       </WrapperTag>
     );
@@ -242,7 +247,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                   : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#141B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
               }`}
             >
-              <span className="leading-none">{group.key}</span>
+              <EmojiIcon emoji={group.key} sizeClass="h-3.5 w-3.5" className="align-middle" />
               <span className="font-mono tabular-nums text-[11px] leading-none">
                 {group.users.length}
               </span>
@@ -529,9 +534,9 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                         setReactionPickerOpen(false);
                         onToggleReaction?.(message.id, emoji);
                       }}
-                      className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm flex items-center justify-center transition-transform hover:scale-110"
+                      className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-transform hover:scale-110"
                     >
-                      {emoji}
+                      <EmojiIcon emoji={emoji} sizeClass="h-4.5 w-4.5" className="align-middle" />
                     </button>
                   ))}
                 </div>
@@ -577,9 +582,9 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                       setContextMenu(null);
                       onToggleReaction?.(message.id, emoji);
                     }}
-                    className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm flex items-center justify-center transition-transform hover:scale-110"
+                    className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-transform hover:scale-110"
                   >
-                    {emoji}
+                    <EmojiIcon emoji={emoji} sizeClass="h-4.5 w-4.5" className="align-middle" />
                   </button>
                 ))}
               </div>

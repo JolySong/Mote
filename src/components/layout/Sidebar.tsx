@@ -14,6 +14,7 @@ import type { ChatRoom, RoomFilter } from '../../types';
 import { formatMatrixLocalpart, resolvePersonalAssistantName } from '../../api/matrix';
 import { readAllDrafts, subscribeDrafts } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
+import { EmojiText } from '../common/UnifiedEmoji';
 import { PWAInstallButton } from '../common/PWAInstallButton';
 import { RoomListItem } from './RoomListItem';
 
@@ -270,10 +271,10 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                       <span className="font-semibold text-rose-600 dark:text-rose-400 mr-1">
                         {t.sidebar.draftPrefix}
                       </span>
-                      <span>{drafts[personalNotesRoom.roomId].trim()}</span>
+                      <EmojiText text={drafts[personalNotesRoom.roomId].trim()} />
                     </>
                   ) : (
-                    personalPreview
+                    <EmojiText text={personalPreview} />
                   )}
                 </p>
                 {(personalNotesRoom?.unreadCount || 0) > 0 && (

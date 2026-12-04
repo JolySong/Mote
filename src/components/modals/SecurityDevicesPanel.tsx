@@ -20,6 +20,7 @@ import {
 import type { CryptoDeviceSummary, KeyBackupInfo } from '../../types';
 import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
+import { EmojiIcon } from '../common/UnifiedEmoji';
 
 function formatFingerprint(key?: string): string {
   if (!key) return '—';
@@ -403,7 +404,13 @@ export const SecurityDevicesPanel: React.FC = () => {
                               key={`${item.symbol}-${idx}`}
                               className="rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 py-2 px-1 text-center"
                             >
-                              <div className="text-2xl leading-none">{item.symbol}</div>
+                              <div className="flex justify-center">
+                                <EmojiIcon
+                                  emoji={item.symbol}
+                                  sizeClass="h-7 w-7"
+                                  className="align-middle"
+                                />
+                              </div>
                               <div className="mt-1.5 text-[10px] text-slate-600 dark:text-slate-300 truncate">
                                 {item.description}
                               </div>

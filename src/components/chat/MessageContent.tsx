@@ -3,6 +3,7 @@ import { Check, ChevronDown, ChevronUp, Copy, ExternalLink, Globe } from 'lucide
 import type { MessageMentions, RoomMember } from '../../types';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { useI18n } from '../../i18n';
+import { isPureEmojiMessage, renderTextWithEmojis } from '../common/UnifiedEmoji';
 
 const LONG_TEXT_CHAR_LIMIT = 460;
 const LONG_TEXT_LINE_LIMIT = 10;
@@ -129,9 +130,14 @@ function renderMentionsInPlainText(
   isOwn: boolean,
   selfUserId?: string,
   mentions?: MessageMentions,
+  emojiSizeClass?: string,
 ): React.ReactNode[] {
   if (!plainText.includes('@')) {
-    return [<React.Fragment key={keyPrefix}>{plainText}</React.Fragment>];
+    return [
+      <React.Fragment key={keyPrefix}>
+        {renderTextWithEmojis(plainText, `${keyPrefix}-em`, emojiSizeClass)}
+      </React.Fragment>,
+    ];
   }
 
   const nodes: React.ReactNode[] = [];
@@ -151,9 +157,10 @@ function renderMentionsInPlainText(
     }
 
     if (start > lastIndex) {
+      const slice = plainText.slice(lastIndex, start);
       nodes.push(
         <React.Fragment key={`${keyPrefix}-t-${tokenIdx}`}>
-          {plainText.slice(lastIndex, start)}
+          {renderTextWithEmojis(slice, `${keyPrefix}-t-${tokenIdx}`, emojiSizeClass)}
         </React.Fragment>,
       );
     }
@@ -178,7 +185,7 @@ function renderMentionsInPlainText(
         title={matchedMember?.userId}
         className={`inline [box-decoration-break:clone] rounded-md px-1 py-0.25 mx-0.25 font-medium [overflow-wrap:anywhere] ${highlightClass}`}
       >
-        {token}
+        {renderTextWithEmojis(token, `${keyPrefix}-m-${tokenIdx}`, emojiSizeClass)}
       </span>,
     );
 
@@ -187,12 +194,21 @@ function renderMentionsInPlainText(
   }
 
   if (lastIndex < plainText.length) {
+    const tail = plainText.slice(lastIndex);
     nodes.push(
-      <React.Fragment key={`${keyPrefix}-end`}>{plainText.slice(lastIndex)}</React.Fragment>,
+      <React.Fragment key={`${keyPrefix}-end`}>
+        {renderTextWithEmojis(tail, `${keyPrefix}-end`, emojiSizeClass)}
+      </React.Fragment>,
     );
   }
 
-  return nodes.length > 0 ? nodes : [<React.Fragment key={keyPrefix}>{plainText}</React.Fragment>];
+  return nodes.length > 0
+    ? nodes
+    : [
+        <React.Fragment key={keyPrefix}>
+          {renderTextWithEmojis(plainText, `${keyPrefix}-fb`, emojiSizeClass)}
+        </React.Fragment>,
+      ];
 }
 
 const CodeBlock: React.FC<{ code: string; language?: string }> = ({ code, language }) => {
@@ -235,6 +251,7 @@ function renderInlineText(
   isOwn: boolean,
   selfUserId?: string,
   mentions?: MessageMentions,
+  emojiSizeClass?: string,
 ): React.ReactNode[] {
   // Tokenize inline code (`code`) and safe URLs (https?://...)
   const tokenRegex = /(`[^`\n]+`|\bhttps?:\/\/[^\s<>()]+)/gi;
@@ -278,7 +295,15 @@ function renderInlineText(
     }
     return (
       <React.Fragment key={idx}>
-        {renderMentionsInPlainText(part, `p-${idx}`, matcher, isOwn, selfUserId, mentions)}
+        {renderMentionsInPlainText(
+          part,
+          `p-${idx}`,
+          matcher,
+          isOwn,
+          selfUserId,
+          mentions,
+          emojiSizeClass,
+        )}
       </React.Fragment>
     );
   });
@@ -319,6 +344,8 @@ const MessageContentBase: React.FC<MessageContentProps> = ({
   const segments = useMemo(() => parseCodeBlocks(displayBody), [displayBody]);
   const previewUrls = useMemo(() => extractSafeUrls(body), [body]);
   const mentionMatcher = useMemo(() => buildMentionMatcher(roomMembers), [roomMembers]);
+  const pureEmoji = useMemo(() => isPureEmojiMessage(displayBody), [displayBody]);
+  const emojiSizeClass = pureEmoji ? 'h-8 w-8 mx-0.5 align-middle' : undefined;
 
   return (
     <div className="space-y-2 min-w-0 max-w-full">
@@ -328,7 +355,14 @@ const MessageContentBase: React.FC<MessageContentProps> = ({
             <CodeBlock key={index} code={seg.content} language={seg.language} />
           ) : (
             <React.Fragment key={index}>
-              {renderInlineText(seg.content, mentionMatcher, isOwn, selfUserId, mentions)}
+              {renderInlineText(
+                seg.content,
+                mentionMatcher,
+                isOwn,
+                selfUserId,
+                mentions,
+                emojiSizeClass,
+              )}
             </React.Fragment>
           ),
         )}
