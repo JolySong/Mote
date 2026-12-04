@@ -67,6 +67,7 @@ export interface MatrixMediaInfo {
   h?: number;
   duration?: number;
   thumbnail_url?: string;
+  thumbnail_file?: MatrixEncryptedFile;
   thumbnail_info?: {
     mimetype?: string;
     size?: number;
@@ -90,6 +91,7 @@ export interface MatrixRelatesTo {
   };
   rel_type?: string;
   event_id?: string;
+  key?: string;
 }
 
 export interface MatrixMentions {
@@ -116,6 +118,25 @@ export interface MatrixMessageContent {
   info?: MatrixMediaInfo;
   'm.relates_to'?: MatrixRelatesTo;
   'm.mentions'?: MatrixMentions;
+  'm.new_content'?: Partial<MatrixMessageContent>;
+}
+
+export interface MatrixDeviceInfo {
+  device_id: string;
+  display_name?: string;
+  last_seen_ip?: string;
+  last_seen_ts?: number;
+}
+
+export interface MatrixKeyBackupVersion {
+  algorithm: string;
+  auth_data: {
+    public_key?: string;
+    signatures?: Record<string, Record<string, string>>;
+  };
+  count: number;
+  etag: string;
+  version: string;
 }
 
 export interface MatrixEncryptedContent {

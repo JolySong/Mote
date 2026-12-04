@@ -1,15 +1,18 @@
-import React, { Suspense, lazy, useCallback, useState } from 'react';
-import { AlertTriangle, CheckCircle2, MessageSquareDashed, X } from 'lucide-react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, MessageSquareDashed, ShieldAlert, X } from 'lucide-react';
+import type { ChatMessage } from '../../types';
 import { useChat } from '../../store/chatStore';
-import { useI18n } from '../../i18n';
+import { interpolate, useI18n } from '../../i18n';
 import { useMediaUpload } from '../../hooks/useMediaUpload';
 import { Sidebar } from './Sidebar';
 import { ChatHeader } from '../chat/ChatHeader';
+import { RoomSearchBar } from '../chat/RoomSearchBar';
 import { ConnectionBanner } from '../chat/ConnectionBanner';
 import { Timeline } from '../chat/Timeline';
 import { TypingIndicator } from '../chat/TypingIndicator';
 import { Composer } from '../chat/Composer';
 import { DropOverlay } from '../chat/DropOverlay';
+import { OfflineIndicator } from '../common/OfflineIndicator';
 
 const MediaLightbox = lazy(() =>
   import('../modals/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
@@ -34,8 +37,12 @@ export const AppShell: React.FC = () => {
     activeRoomId,
     personalNotesRoomId,
     lightboxItem,
+    sasVerifications,
     selectRoom,
     setReplyToMessage,
+    setEditingMessage,
+    redactMessage,
+    toggleReaction,
     retryMessage,
     removeFailedMessage,
     loadEarlierHistory,
@@ -48,12 +55,38 @@ export const AppShell: React.FC = () => {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [roomModalOpen, setRoomModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
+  const [profileModalTab, setProfileModalTab] = useState<'general' | 'security'>('general');
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchHighlightId, setSearchHighlightId] = useState<string | null>(null);
 
   const activeRoom = activeRoomId ? rooms[activeRoomId] : undefined;
   const isPersonalNotes = Boolean(
     activeRoom && personalNotesRoomId && activeRoom.roomId === personalNotesRoomId,
   );
+
+  const pendingIncomingSas = sasVerifications.find(
+    (v) => v.phase !== 'done' && v.phase !== 'cancelled',
+  );
+
+  // Close room search when switching rooms
+  useEffect(() => {
+    setSearchOpen(false);
+    setSearchHighlightId(null);
+  }, [activeRoomId]);
+
+  // Ctrl/Cmd + F opens in-room search when a room is active
+  useEffect(() => {
+    if (!activeRoomId) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeRoomId]);
 
   const handleUploadError = useCallback(
     (msg: string) => {
@@ -76,17 +109,57 @@ export const AppShell: React.FC = () => {
 
   const handleOpenRoomModal = useCallback(() => setRoomModalOpen(true), []);
   const handleCloseRoomModal = useCallback(() => setRoomModalOpen(false), []);
-  const handleOpenProfileModal = useCallback(() => setProfileModalOpen(true), []);
+  const handleOpenProfileModal = useCallback(() => {
+    setProfileModalTab('general');
+    setProfileModalOpen(true);
+  }, []);
+  const handleOpenSecurityModal = useCallback(() => {
+    setProfileModalTab('security');
+    setProfileModalOpen(true);
+  }, []);
   const handleCloseProfileModal = useCallback(() => setProfileModalOpen(false), []);
   const handleOpenInviteModal = useCallback(() => setInviteModalOpen(true), []);
   const handleCloseInviteModal = useCallback(() => setInviteModalOpen(false), []);
   const handleToggleInspector = useCallback(() => setInspectorOpen((v) => !v), []);
   const handleCloseInspector = useCallback(() => setInspectorOpen(false), []);
+  const handleToggleSearch = useCallback(() => {
+    setSearchOpen((prev) => {
+      if (prev) setSearchHighlightId(null);
+      return !prev;
+    });
+  }, []);
+  const handleCloseSearch = useCallback(() => {
+    setSearchOpen(false);
+    setSearchHighlightId(null);
+  }, []);
 
   const handleBackMobile = useCallback(() => {
     setInspectorOpen(false);
     selectRoom(null);
   }, [selectRoom]);
+
+  const handleEditMessage = useCallback(
+    (msg: ChatMessage) => {
+      setEditingMessage(msg);
+    },
+    [setEditingMessage],
+  );
+
+  const handleRedactMessage = useCallback(
+    (msg: ChatMessage) => {
+      if (!activeRoomId) return;
+      void redactMessage(activeRoomId, msg.id);
+    },
+    [activeRoomId, redactMessage],
+  );
+
+  const handleToggleReaction = useCallback(
+    (messageId: string, emoji: string) => {
+      if (!activeRoomId) return;
+      void toggleReaction(activeRoomId, messageId, emoji);
+    },
+    [activeRoomId, toggleReaction],
+  );
 
   const handleRetryMessage = useCallback(
     (messageId: string) => {
@@ -141,22 +214,57 @@ export const AppShell: React.FC = () => {
       >
         <ConnectionBanner />
 
+        {/* Live SAS Cross-Device Verification Banner */}
+        {pendingIncomingSas && !profileModalOpen && (
+          <div className="px-4 lg:px-6 py-2 bg-teal-600 text-white text-xs flex items-center justify-between gap-3 shrink-0">
+            <div className="flex items-center gap-2 min-w-0">
+              <ShieldAlert className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="truncate font-medium">
+                {interpolate(t.chat.incomingSasBanner, {
+                  device: pendingIncomingSas.otherDeviceId || pendingIncomingSas.flowId.slice(0, 8),
+                })}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleOpenSecurityModal}
+              className="h-7 px-3 rounded-lg bg-white/20 hover:bg-white/30 text-white font-semibold whitespace-nowrap transition-colors shrink-0"
+            >
+              {t.chat.openSecurityPanel}
+            </button>
+          </div>
+        )}
+
         {activeRoom ? (
           <>
             <ChatHeader
               room={activeRoom}
               isPersonalNotes={isPersonalNotes}
               isInspectorOpen={inspectorOpen}
+              isSearchOpen={searchOpen}
+              onToggleSearch={handleToggleSearch}
               onToggleInspector={handleToggleInspector}
               onOpenInvite={handleOpenInviteModal}
               onBackMobile={handleBackMobile}
             />
 
+            {searchOpen && (
+              <RoomSearchBar
+                messages={activeRoom.messages}
+                onSelectMatch={setSearchHighlightId}
+                onClose={handleCloseSearch}
+              />
+            )}
+
             <Timeline
               room={activeRoom}
               selfUserId={session.userId}
               isPersonalNotes={isPersonalNotes}
+              highlightMessageId={searchHighlightId}
               onReply={setReplyToMessage}
+              onEdit={handleEditMessage}
+              onRedact={handleRedactMessage}
+              onToggleReaction={handleToggleReaction}
               onRetry={handleRetryMessage}
               onRemoveFailed={handleRemoveFailedMessage}
               onLoadEarlier={handleLoadEarlier}
@@ -209,6 +317,9 @@ export const AppShell: React.FC = () => {
         </div>
       )}
 
+      {/* Offline Status Indicator */}
+      <OfflineIndicator />
+
       {/* Toast Notifications */}
       {toasts.length > 0 && (
         <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none">
@@ -250,7 +361,11 @@ export const AppShell: React.FC = () => {
           <JoinCreateRoomModal open={roomModalOpen} onClose={handleCloseRoomModal} />
         )}
         {profileModalOpen && (
-          <ProfileSettingsModal open={profileModalOpen} onClose={handleCloseProfileModal} />
+          <ProfileSettingsModal
+            open={profileModalOpen}
+            initialTab={profileModalTab}
+            onClose={handleCloseProfileModal}
+          />
         )}
         {activeRoom && inviteModalOpen && (
           <InviteUserModal

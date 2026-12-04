@@ -6,8 +6,11 @@ import {
   Copy,
   CornerUpLeft,
   Loader2,
+  Pencil,
   RotateCcw,
+  SmilePlus,
   Trash2,
+  Undo2,
 } from 'lucide-react';
 import type { ChatMessage, ReadReceiptEntry, RoomMember } from '../../types';
 import { formatClockTime, interpolate, useI18n } from '../../i18n';
@@ -15,6 +18,8 @@ import { formatMatrixLocalpart } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
 import { MessageContent } from './MessageContent';
 import { MediaRenderer } from './MediaRenderer';
+
+const QUICK_REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '🔥'];
 
 interface MessageCardProps {
   message: ChatMessage;
@@ -27,9 +32,14 @@ interface MessageCardProps {
   rawReceipts?: ReadReceiptEntry[];
   isOwn: boolean;
   isGroupedWithPrev: boolean;
+  isHighlighted?: boolean;
   repliedMessage?: ChatMessage;
   repliedSenderName?: string;
   onReply: (message: ChatMessage) => void;
+  onEdit?: (message: ChatMessage) => void;
+  onRedact?: (message: ChatMessage) => void;
+  onToggleReaction?: (messageId: string, emoji: string) => void;
+  onJumpToMessage?: (messageId: string) => void;
   onRetry: (messageId: string) => void;
   onRemoveFailed: (messageId: string) => void;
 }
@@ -45,49 +55,71 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   rawReceipts,
   isOwn,
   isGroupedWithPrev,
+  isHighlighted = false,
   repliedMessage,
   repliedSenderName,
   onReply,
+  onEdit,
+  onRedact,
+  onToggleReaction,
+  onJumpToMessage,
   onRetry,
   onRemoveFailed,
 }) => {
   const { locale, t } = useI18n();
   const [copied, setCopied] = useState(false);
+  const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
+  const [confirmRedactInMenu, setConfirmRedactInMenu] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
     selectedText: string;
   } | null>(null);
 
+  const isPersistedEvent = message.status === 'sent' && !message.id.startsWith('local_');
   const canContextMenu = message.status === 'sent' && message.type !== 'redacted';
+  const canEdit = Boolean(
+    onEdit &&
+      isOwn &&
+      isPersistedEvent &&
+      message.type === 'message' &&
+      (!message.msgtype || message.msgtype === 'm.text' || message.msgtype === 'm.notice'),
+  );
+  const canRedact = Boolean(onRedact && isOwn && isPersistedEvent && message.type !== 'redacted');
+  const canReact = Boolean(onToggleReaction && isPersistedEvent && message.type !== 'redacted');
 
   useEffect(() => {
-    if (!contextMenu) return;
-    const closeMenu = () => setContextMenu(null);
+    if (!contextMenu && !reactionPickerOpen) return;
+    const closeMenus = () => {
+      setContextMenu(null);
+      setReactionPickerOpen(false);
+      setConfirmRedactInMenu(false);
+    };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') closeMenu();
+      if (e.key === 'Escape') closeMenus();
     };
-    window.addEventListener('click', closeMenu);
-    window.addEventListener('resize', closeMenu);
-    window.addEventListener('scroll', closeMenu, true);
+    window.addEventListener('click', closeMenus);
+    window.addEventListener('resize', closeMenus);
+    window.addEventListener('scroll', closeMenus, true);
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('cw:close-message-menus', closeMenu);
+    window.addEventListener('cw:close-message-menus', closeMenus);
     return () => {
-      window.removeEventListener('click', closeMenu);
-      window.removeEventListener('resize', closeMenu);
-      window.removeEventListener('scroll', closeMenu, true);
+      window.removeEventListener('click', closeMenus);
+      window.removeEventListener('resize', closeMenus);
+      window.removeEventListener('scroll', closeMenus, true);
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('cw:close-message-menus', closeMenu);
+      window.removeEventListener('cw:close-message-menus', closeMenus);
     };
-  }, [contextMenu]);
+  }, [contextMenu, reactionPickerOpen]);
 
   const handleCardContextMenu = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!canContextMenu) return;
     e.preventDefault();
     window.dispatchEvent(new CustomEvent('cw:close-message-menus'));
+    setConfirmRedactInMenu(false);
     const selectedText = window.getSelection()?.toString().trim() || '';
-    const menuWidth = 168;
-    const menuHeight = message.body && message.type === 'message' ? 92 : 50;
+    const menuWidth = 224;
+    const menuHeight = 230;
     const clampedX = Math.max(8, Math.min(e.clientX, window.innerWidth - menuWidth - 8));
     const clampedY = Math.max(8, Math.min(e.clientY, window.innerHeight - menuHeight - 8));
     setContextMenu({ x: clampedX, y: clampedY, selectedText });
@@ -120,7 +152,10 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
     message.status !== 'failed';
 
   const showInlineMeta =
-    isGroupedWithPrev || message.status === 'sending' || message.status === 'uploading';
+    isGroupedWithPrev ||
+    message.isEdited ||
+    message.status === 'sending' ||
+    message.status === 'uploading';
 
   const handleCopyText = async (overrideText?: string) => {
     const textToCopy = overrideText || message.body;
@@ -137,13 +172,22 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   const renderReplySnippet = () => {
     if (!message.replyToEventId) return null;
 
+    const canJump = Boolean(repliedMessage && onJumpToMessage);
+    const WrapperTag = canJump ? 'button' : 'div';
+
     return (
-      <div
-        className={`mb-2 min-w-0 max-w-full rounded-lg px-2.5 py-2 border text-xs space-y-0.5 ${
+      <WrapperTag
+        {...(canJump
+          ? {
+              type: 'button' as const,
+              onClick: () => onJumpToMessage?.(message.replyToEventId!),
+            }
+          : {})}
+        className={`mb-2 w-full text-left min-w-0 max-w-full rounded-lg px-2.5 py-2 border text-xs space-y-0.5 transition-colors ${
           isOwn
             ? 'border-teal-700/15 dark:border-teal-400/15 bg-white/60 dark:bg-slate-900/50'
             : 'border-slate-200/80 dark:border-slate-700/70 bg-slate-50/90 dark:bg-slate-900/60'
-        }`}
+        } ${canJump ? 'hover:border-teal-500/50 cursor-pointer' : ''}`}
       >
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 min-w-0">
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -151,11 +195,60 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
         </div>
         <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere]">
           {repliedMessage
-            ? repliedMessage.type === 'encrypted'
-              ? t.sidebar.encryptedPreview
-              : repliedMessage.body || repliedMessage.filename
+            ? repliedMessage.type === 'redacted'
+              ? t.chat.messageRedacted
+              : repliedMessage.type === 'encrypted'
+                ? t.sidebar.encryptedPreview
+                : repliedMessage.body || repliedMessage.filename
             : t.chat.originalMessageUnavailable}
         </p>
+      </WrapperTag>
+    );
+  };
+
+  const renderReactions = () => {
+    const reactionMap = message.reactions;
+    if (!reactionMap || message.type === 'redacted') return null;
+    const reactions = Object.values(reactionMap).filter((g) => g.users.length > 0);
+    if (reactions.length === 0) return null;
+
+    return (
+      <div
+        className={`mt-1.5 flex flex-wrap items-center gap-1 ${
+          isOwn ? 'justify-end' : 'justify-start'
+        }`}
+      >
+        {reactions.map((group) => {
+          const reactedBySelf = group.users.includes(selfUserId);
+          const tooltipNames = group.users
+            .slice(0, 6)
+            .map((uid) =>
+              uid === selfUserId
+                ? t.common.you
+                : roomMembers[uid]?.displayName || formatMatrixLocalpart(uid),
+            )
+            .join(', ');
+
+          return (
+            <button
+              key={group.key}
+              type="button"
+              disabled={!canReact}
+              onClick={() => onToggleReaction?.(message.id, group.key)}
+              title={tooltipNames}
+              className={`h-6 px-2 rounded-lg border text-xs inline-flex items-center gap-1 transition-colors select-none ${
+                reactedBySelf
+                  ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 font-semibold'
+                  : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#141B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <span className="leading-none">{group.key}</span>
+              <span className="font-mono tabular-nums text-[11px] leading-none">
+                {group.users.length}
+              </span>
+            </button>
+          );
+        })}
       </div>
     );
   };
@@ -199,9 +292,13 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
 
   return (
     <article
-      className={`group flex gap-3 min-w-0 max-w-full [content-visibility:auto] [contain-intrinsic-size:auto_76px] ${
+      className={`group flex gap-3 min-w-0 max-w-full rounded-2xl transition-colors ${
         isOwn ? 'justify-end' : 'justify-start'
-      } ${isGroupedWithPrev ? 'mt-1.5' : 'mt-5'}`}
+      } ${isGroupedWithPrev ? 'pt-1.5' : 'pt-5'} ${
+        isHighlighted
+          ? 'bg-teal-500/10 dark:bg-teal-400/10 px-2 -mx-2 pb-1.5 ring-1 ring-teal-500/35'
+          : ''
+      }`}
     >
       {/* Left Avatar Slot for Others */}
       {!isOwn && (
@@ -240,7 +337,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
 
         {/* Message Card + Hover Quick Actions */}
         <div
-          className={`flex items-end gap-1.5 min-w-0 max-w-full ${
+          className={`relative flex items-end gap-1.5 min-w-0 max-w-full ${
             isOwn ? 'flex-row-reverse' : 'flex-row'
           }`}
         >
@@ -280,13 +377,19 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
               />
             )}
 
-            {/* Inline Status Row for grouped timestamp or delivery state */}
+            {/* Inline Status Row for grouped timestamp, edited tag, or delivery state */}
             {showInlineMeta && (
               <div
                 className={`mt-1.5 flex items-center justify-end gap-2 text-[11px] ${
                   isStandaloneImage ? 'px-1.5 pb-0.5' : ''
                 }`}
               >
+                {message.isEdited && message.type !== 'redacted' && (
+                  <span className="italic text-slate-400 dark:text-slate-500">
+                    ({t.chat.editedTag})
+                  </span>
+                )}
+
                 {isGroupedWithPrev && (
                   <span className="font-mono tabular-nums text-slate-400 dark:text-slate-500">
                     {formatClockTime(message.timestamp, locale)}
@@ -347,7 +450,28 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
 
           {/* Subtle Hover Action Buttons */}
           {message.status === 'sent' && message.type !== 'redacted' && (
-            <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center gap-0.5 pb-1 shrink-0">
+            <div
+              className={`relative flex items-center gap-0.5 pb-1 shrink-0 transition-opacity ${
+                reactionPickerOpen
+                  ? 'opacity-100'
+                  : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
+              }`}
+            >
+              {canReact && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setReactionPickerOpen((v) => !v);
+                  }}
+                  title={t.chat.reactAction}
+                  aria-label={t.chat.reactAction}
+                  className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+                >
+                  <SmilePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => onReply(message)}
@@ -357,6 +481,19 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
               >
                 <CornerUpLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => onEdit?.(message)}
+                  title={t.chat.editAction}
+                  aria-label={t.chat.editAction}
+                  className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
+
               {message.body && message.type === 'message' && (
                 <button
                   type="button"
@@ -366,16 +503,44 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                   className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
                 >
                   {copied ? (
-                    <Check className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                    <Check
+                      className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400"
+                      aria-hidden="true"
+                    />
                   ) : (
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
                 </button>
               )}
+
+              {/* Inline quick reaction bar popover */}
+              {reactionPickerOpen && canReact && (
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute bottom-full mb-1.5 z-30 flex items-center gap-0.5 rounded-xl bg-white dark:bg-[#161E29] border border-slate-200 dark:border-slate-700 shadow-lg p-1 ${
+                    isOwn ? 'right-0' : 'left-0'
+                  }`}
+                >
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        setReactionPickerOpen(false);
+                        onToggleReaction?.(message.id, emoji);
+                      }}
+                      className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm flex items-center justify-center transition-transform hover:scale-110"
+                    >
+                      {emoji}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
 
+        {renderReactions()}
         {renderReadReceipts()}
       </div>
 
@@ -400,8 +565,26 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
             style={{ left: contextMenu.x, top: contextMenu.y }}
             onClick={(e) => e.stopPropagation()}
             onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-[100] min-w-[160px] rounded-2xl bg-white/95 dark:bg-[#161E29]/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6)] p-1.5"
+            className="fixed z-[100] min-w-[210px] rounded-2xl bg-white/95 dark:bg-[#161E29]/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6)] p-1.5 space-y-0.5"
           >
+            {canReact && (
+              <div className="flex items-center justify-between gap-0.5 px-1 py-1 mb-1 border-b border-slate-200/70 dark:border-slate-800">
+                {QUICK_REACTIONS.map((emoji) => (
+                  <button
+                    key={emoji}
+                    type="button"
+                    onClick={() => {
+                      setContextMenu(null);
+                      onToggleReaction?.(message.id, emoji);
+                    }}
+                    className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-sm flex items-center justify-center transition-transform hover:scale-110"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <button
               type="button"
               role="menuitem"
@@ -429,6 +612,63 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                 <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 <span>{t.common.copy}</span>
               </button>
+            )}
+
+            {canEdit && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  onEdit?.(message);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              >
+                <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.chat.editAction}</span>
+              </button>
+            )}
+
+            {canRedact && (
+              <div className="pt-0.5 border-t border-slate-200/70 dark:border-slate-800">
+                {!confirmRedactInMenu ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => setConfirmRedactInMenu(true)}
+                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+                  >
+                    <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span>{t.chat.redactAction}</span>
+                  </button>
+                ) : (
+                  <div className="p-2 space-y-1.5">
+                    <p className="text-[11px] leading-snug text-rose-700 dark:text-rose-300">
+                      {t.chat.redactConfirm}
+                    </p>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setContextMenu(null);
+                          setConfirmRedactInMenu(false);
+                          onRedact?.(message);
+                        }}
+                        className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                      >
+                        {t.common.confirm}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmRedactInMenu(false)}
+                        className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
+                      >
+                        {t.common.cancel}
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             )}
           </div>,
           document.body,

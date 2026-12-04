@@ -46,6 +46,13 @@ export interface MessageMentions {
   targets?: MessageMentionTarget[];
 }
 
+export interface MessageReactionGroup {
+  key: string;
+  users: string[];
+  /** userId -> reaction event_id (used to redact own reaction when toggling off) */
+  eventIds: Record<string, string>;
+}
+
 export interface ChatMessage {
   id: string; // event_id once confirmed, or local txnId while optimistic
   txnId?: string;
@@ -68,6 +75,9 @@ export interface ChatMessage {
   encryptionDeviceId?: string;
   replyToEventId?: string;
   mentions?: MessageMentions;
+  isEdited?: boolean;
+  editedAt?: number;
+  reactions?: Record<string, MessageReactionGroup>;
   status: MessageDeliveryStatus;
   uploadProgress?: number; // 0..100
   errorMessage?: string;
@@ -98,6 +108,38 @@ export interface CryptoEngineStatus {
   ed25519Key?: string;
   curve25519Key?: string;
   errorMessage?: string;
+}
+
+export interface CryptoDeviceSummary {
+  deviceId: string;
+  displayName?: string;
+  lastSeenIp?: string;
+  lastSeenTs?: number;
+  ed25519Key?: string;
+  isCurrent: boolean;
+  isVerified: boolean;
+  isLocallyTrusted: boolean;
+  isCrossSigningTrusted: boolean;
+  isBlacklisted: boolean;
+}
+
+export interface KeyBackupInfo {
+  hasServerBackup: boolean;
+  version?: string;
+  count?: number;
+  algorithm?: string;
+  localBackupEnabled: boolean;
+}
+
+export interface SasVerificationState {
+  flowId: string;
+  userId: string;
+  otherDeviceId?: string;
+  phase: 'requested' | 'ready' | 'showing-sas' | 'waiting-other' | 'done' | 'cancelled';
+  isIncoming: boolean;
+  emojis?: Array<{ symbol: string; description: string }>;
+  decimals?: number[];
+  cancelReason?: string;
 }
 
 export type RoomJoinRule = 'public' | 'invite' | 'knock' | 'restricted' | 'private';

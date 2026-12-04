@@ -1,7 +1,7 @@
 import React from 'react';
-import { ChevronLeft, Info, Lock, LockOpen, NotebookPen, UserPlus } from 'lucide-react';
+import { ChevronLeft, Info, Lock, LockOpen, NotebookPen, Search, UserPlus } from 'lucide-react';
 import type { ChatRoom } from '../../types';
-import { useChat } from '../../store/chatStore';
+import { useCryptoStatus } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
@@ -10,20 +10,24 @@ interface ChatHeaderProps {
   room: ChatRoom;
   isPersonalNotes?: boolean;
   isInspectorOpen: boolean;
+  isSearchOpen: boolean;
+  onToggleSearch: () => void;
   onToggleInspector: () => void;
   onOpenInvite: () => void;
   onBackMobile: () => void;
 }
 
-export const ChatHeader: React.FC<ChatHeaderProps> = ({
+const ChatHeaderBase: React.FC<ChatHeaderProps> = ({
   room,
   isPersonalNotes = false,
   isInspectorOpen,
+  isSearchOpen,
+  onToggleSearch,
   onToggleInspector,
   onOpenInvite,
   onBackMobile,
 }) => {
-  const { cryptoStatus } = useChat();
+  const cryptoStatus = useCryptoStatus();
   const { t } = useI18n();
   const cryptoReady = cryptoStatus.state === 'ready';
   const displayName = isPersonalNotes
@@ -108,6 +112,21 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={onToggleSearch}
+          aria-pressed={isSearchOpen}
+          title={t.chat.searchButton}
+          aria-label={t.chat.searchButton}
+          className={`h-9 w-9 rounded-lg border flex items-center justify-center transition-colors shrink-0 ${
+            isSearchOpen
+              ? 'border-teal-600/40 bg-teal-50 text-teal-800 dark:border-teal-400/30 dark:bg-teal-950/40 dark:text-teal-200'
+              : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
+          }`}
+        >
+          <Search className="h-3.5 w-3.5" aria-hidden="true" />
+        </button>
+
         {!isPersonalNotes && (
           <button
             type="button"
@@ -137,3 +156,5 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
     </header>
   );
 };
+
+export const ChatHeader = React.memo(ChatHeaderBase);

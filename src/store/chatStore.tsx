@@ -10,29 +10,37 @@ import React, {
 import type {
   ChatMessage,
   ChatRoom,
+  CryptoDeviceSummary,
   CryptoEngineStatus,
   DirectoryUser,
+  KeyBackupInfo,
   LightboxItem,
   MatrixEncryptedFile,
   MatrixMessageContent,
   MatrixSession,
+  MatrixSyncResponse,
   MessageMentions,
   PendingAttachment,
   RoomEncryptionState,
   RoomJoinRule,
+  SasVerificationState,
   SyncStatus,
   ToastMessage,
 } from '../types';
 import {
   MatrixSyncLoop,
   PERSONAL_NOTES_ACCOUNT_DATA_TYPE,
+  applyRelationsAndRedactions,
   buildMediaInfoFromAttachment,
   clearMediaObjectUrlCache,
   createRoom,
+  deleteMyDevice,
   discoverHomeserver,
   extractDirectRoomIds,
   extractPersonalNotesRoomId,
+  extractTimelineRelations,
   fetchJoinedMembers,
+  fetchMyDevices,
   fetchRoomHistory,
   fetchUserProfile,
   fetchWhoAmI,
@@ -46,7 +54,9 @@ import {
   logoutSession,
   mergeSyncIntoRooms,
   putUserAccountData,
+  redactRoomEvent,
   registerUser,
+  renameMyDevice,
   searchUserDirectoryApi,
   sendReadReceipt,
   sendRoomEvent,
@@ -57,7 +67,7 @@ import {
   updateUserDisplayName,
   uploadMediaWithProgress,
 } from '../api/matrix';
-import type { DecryptedEventLookup } from '../api/matrix';
+import type { DecryptedEventLookup, TimelineEditPatch, TimelineReactionPatch } from '../api/matrix';
 import type { MatrixCryptoManager } from '../api/matrix/crypto';
 import { useTheme } from './themeStore';
 import { interpolate, useI18n } from '../i18n';
@@ -73,6 +83,10 @@ import {
   saveNotificationsEnabled,
   showBrowserNotification,
 } from '../utils/notifications';
+import { clearRoomCache, readRoomCache, writeRoomCache } from '../utils/roomCache';
+import { TabCoordinator } from '../utils/tabCoordinator';
+import { optimizeImageForUpload } from '../utils/imageOptimizer';
+import { clearAllDrafts } from '../utils/drafts';
 
 const SESSION_STORAGE_KEY = 'continuwuity_session_v1';
 const PERSONAL_NOTES_STORAGE_PREFIX = 'continuwuity_personal_notes_v1_';
@@ -198,6 +212,8 @@ interface ChatContextValue {
   setNotificationsEnabled: (enabled: boolean) => Promise<NotificationPermissionState>;
   sendTestNotification: () => boolean;
   replyToMessage: ChatMessage | null;
+  editingMessage: ChatMessage | null;
+  sasVerifications: SasVerificationState[];
   lightboxItem: LightboxItem | null;
   toasts: ToastMessage[];
   signInWithPassword: (serverInput: string, username: string, password: string) => Promise<void>;
@@ -210,6 +226,7 @@ interface ChatContextValue {
   reconnectSync: () => void;
   selectRoom: (roomId: string | null) => void;
   setReplyToMessage: (msg: ChatMessage | null) => void;
+  setEditingMessage: (msg: ChatMessage | null) => void;
   openLightbox: (item: LightboxItem) => void;
   closeLightbox: () => void;
   pushToast: (tone: ToastMessage['tone'], message: string) => void;
@@ -220,12 +237,16 @@ interface ChatContextValue {
     replyToEventId?: string,
     mentions?: MessageMentions,
   ) => Promise<void>;
+  editMessage: (roomId: string, targetEventId: string, newBody: string) => Promise<void>;
+  redactMessage: (roomId: string, targetEventId: string, reason?: string) => Promise<void>;
+  toggleReaction: (roomId: string, targetEventId: string, emoji: string) => Promise<void>;
   sendAttachments: (
     roomId: string,
     attachments: PendingAttachment[],
     caption: string,
     replyToEventId?: string,
     mentions?: MessageMentions,
+    options?: { compressImages?: boolean },
   ) => Promise<void>;
   retryMessage: (roomId: string, messageId: string) => Promise<void>;
   removeFailedMessage: (roomId: string, messageId: string) => void;
@@ -261,11 +282,66 @@ interface ChatContextValue {
   ) => Promise<void>;
   inviteUserToRoom: (roomId: string, userId: string, reason?: string) => Promise<void>;
   searchDirectoryUsers: (term: string) => Promise<DirectoryUser[]>;
+  getKeyBackupStatus: () => Promise<KeyBackupInfo>;
+  createServerKeyBackup: () => Promise<{ version: string; recoveryKey: string; backedUpCount: number }>;
+  restoreServerKeyBackup: (recoveryKey: string) => Promise<{ importedCount: number; totalCount: number; version: string }>;
+  exportLocalRoomKeys: () => Promise<string>;
+  importLocalRoomKeys: (jsonText: string) => Promise<{ importedCount: number; totalCount: number }>;
+  listMyDevices: () => Promise<CryptoDeviceSummary[]>;
+  renameDevice: (deviceId: string, displayName: string) => Promise<void>;
+  deleteDevice: (deviceId: string, password?: string) => Promise<{ requiresPassword?: boolean }>;
+  setDeviceVerified: (deviceId: string, verified: boolean) => Promise<void>;
+  startDeviceVerification: (deviceId: string) => Promise<SasVerificationState>;
+  acceptDeviceVerification: (flowId: string) => Promise<void>;
+  startSasOnVerification: (flowId: string) => Promise<void>;
+  confirmDeviceVerification: (flowId: string) => Promise<void>;
+  cancelDeviceVerification: (flowId: string) => Promise<void>;
+}
+
+export interface ChatActionsValue {
+  selectRoom: (roomId: string | null) => void;
+  setReplyToMessage: (msg: ChatMessage | null) => void;
+  setEditingMessage: (msg: ChatMessage | null) => void;
+  openLightbox: (item: LightboxItem) => void;
+  closeLightbox: () => void;
+  pushToast: (tone: ToastMessage['tone'], message: string) => void;
+  dismissToast: (id: string) => void;
+  sendText: (
+    roomId: string,
+    body: string,
+    replyToEventId?: string,
+    mentions?: MessageMentions,
+  ) => Promise<void>;
+  editMessage: (roomId: string, targetEventId: string, newBody: string) => Promise<void>;
+  redactMessage: (roomId: string, targetEventId: string, reason?: string) => Promise<void>;
+  toggleReaction: (roomId: string, targetEventId: string, emoji: string) => Promise<void>;
+  sendAttachments: (
+    roomId: string,
+    attachments: PendingAttachment[],
+    caption: string,
+    replyToEventId?: string,
+    mentions?: MessageMentions,
+    options?: { compressImages?: boolean },
+  ) => Promise<void>;
+  retryMessage: (roomId: string, messageId: string) => Promise<void>;
+  removeFailedMessage: (roomId: string, messageId: string) => void;
+  loadEarlierHistory: (roomId: string) => Promise<void>;
+}
+
+export interface ComposerStateValue {
+  replyToMessage: ChatMessage | null;
+  editingMessage: ChatMessage | null;
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null);
 const SessionContext = createContext<MatrixSession | null>(null);
 const OpenLightboxContext = createContext<(item: LightboxItem) => void>(() => {});
+const CryptoStatusContext = createContext<CryptoEngineStatus>({ state: 'idle' });
+const ComposerStateContext = createContext<ComposerStateValue>({
+  replyToMessage: null,
+  editingMessage: null,
+});
+const ChatActionsContext = createContext<ChatActionsValue | null>(null);
 
 export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { resolvedTheme, accentPalette } = useTheme();
@@ -280,6 +356,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [cryptoStatus, setCryptoStatus] = useState<CryptoEngineStatus>({ state: 'idle' });
+  const [sasVerifications, setSasVerifications] = useState<SasVerificationState[]>([]);
   const [notificationSupported] = useState<boolean>(() => isNotificationSupported());
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermissionState>(
     () => getNotificationPermission(),
@@ -288,10 +365,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     () => readNotificationsEnabled() && getNotificationPermission() === 'granted',
   );
   const [replyToMessage, setReplyToMessage] = useState<ChatMessage | null>(null);
+  const [editingMessage, setEditingMessage] = useState<ChatMessage | null>(null);
   const [lightboxItem, setLightboxItem] = useState<LightboxItem | null>(null);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const syncLoopRef = useRef<MatrixSyncLoop | null>(null);
+  const tabCoordRef = useRef<TabCoordinator | null>(null);
+  const latestNextBatchRef = useRef<string | undefined>(undefined);
+  const cacheWriteTimerRef = useRef<number | null>(null);
   const cryptoRef = useRef<MatrixCryptoManager | null>(null);
   const cryptoStateRef = useRef<RoomEncryptionState['deviceKeyStatus']>('initializing');
   const roomsRef = useRef<Record<string, ChatRoom>>({});
@@ -442,7 +523,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
-  // Restore saved session on initial load
+  // Restore saved session + hydrate IndexedDB room cache immediately for instant reload
   useEffect(() => {
     let cancelled = false;
     const saved = readStoredSession();
@@ -452,6 +533,21 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     (async () => {
+      // Hydrate local IndexedDB room cache immediately before network completes
+      const cached = await readRoomCache(saved);
+      if (!cancelled && cached) {
+        latestNextBatchRef.current = cached.nextBatch;
+        if (cached.personalNotesRoomId) {
+          setPersonalNotesRoomId(cached.personalNotesRoomId);
+        }
+        if (Object.keys(cached.rooms).length > 0) {
+          setRooms(cached.rooms);
+        }
+        // Immediately render cached workspace while verifying token in background
+        setSession(saved);
+        setIsRestoringSession(false);
+      }
+
       try {
         const who = await fetchWhoAmI(saved.homeserverUrl, saved.accessToken);
         if (cancelled) return;
@@ -472,11 +568,37 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           avatarMxcUrl,
         };
         saveSession(verified);
-        setSession(verified);
-      } catch {
+        setSession((prev) => {
+          if (
+            prev &&
+            prev.homeserverUrl === verified.homeserverUrl &&
+            prev.userId === verified.userId &&
+            prev.accessToken === verified.accessToken &&
+            prev.deviceId === verified.deviceId &&
+            prev.displayName === verified.displayName &&
+            prev.avatarMxcUrl === verified.avatarMxcUrl
+          ) {
+            return prev;
+          }
+          return verified;
+        });
+      } catch (err) {
         if (!cancelled) {
-          saveSession(null);
-          setSession(null);
+          // If offline, keep cached session so user can browse cached rooms
+          const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+          const isAuthFailure =
+            typeof err === 'object' &&
+            err !== null &&
+            'status' in err &&
+            ((err as { status?: number }).status === 401 || (err as { status?: number }).status === 403);
+          if (isAuthFailure || (!isOffline && !cached)) {
+            saveSession(null);
+            void clearRoomCache(saved);
+            setSession(null);
+            setRooms({});
+          } else if (!cached) {
+            setSession(saved);
+          }
         }
       } finally {
         if (!cancelled) {
@@ -489,6 +611,28 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cancelled = true;
     };
   }, []);
+
+  // Persist rooms + nextBatch to IndexedDB with 1.2s debounce for instant zero-blank reloads
+  useEffect(() => {
+    if (!session || Object.keys(rooms).length === 0) return;
+    if (cacheWriteTimerRef.current !== null) {
+      window.clearTimeout(cacheWriteTimerRef.current);
+    }
+    cacheWriteTimerRef.current = window.setTimeout(() => {
+      cacheWriteTimerRef.current = null;
+      void writeRoomCache(session, {
+        nextBatch: latestNextBatchRef.current,
+        personalNotesRoomId: personalNotesRoomIdRef.current,
+        rooms: roomsRef.current,
+      });
+    }, 1200);
+    return () => {
+      if (cacheWriteTimerRef.current !== null) {
+        window.clearTimeout(cacheWriteTimerRef.current);
+        cacheWriteTimerRef.current = null;
+      }
+    };
+  }, [session, rooms, personalNotesRoomId]);
 
   // Manage Matrix Rust Crypto WASM engine & /sync long-polling loop whenever session changes
   useEffect(() => {
@@ -582,257 +726,289 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
     };
 
-    const startSyncLoop = () => {
+    const refreshSasVerifications = () => {
+      const crypto = cryptoRef.current;
+      if (!crypto || crypto.isClosed() || cancelled) return;
+      setSasVerifications(crypto.getActiveSasVerifications());
+    };
+
+    const processSyncResponse = async (
+      res: MatrixSyncResponse,
+      isInitialSync: boolean,
+      fromLeaderBroadcast: boolean,
+    ) => {
       if (cancelled) return;
-      const loop = new MatrixSyncLoop(session, {
-        onStatusChange: (status, errMsg) => {
-          setSyncStatus(status);
-          setSyncError(errMsg || null);
-        },
-        onSyncData: async (res, isInitialSync) => {
-          if (cancelled) return;
+      latestNextBatchRef.current = res.next_batch;
 
-          const updatedDirects = extractDirectRoomIds(res);
-          if (updatedDirects) {
-            directRoomIdsRef.current = updatedDirects;
+      const updatedDirects = extractDirectRoomIds(res);
+      if (updatedDirects) {
+        directRoomIdsRef.current = updatedDirects;
+      }
+      const syncedNotesId = extractPersonalNotesRoomId(res);
+      if (syncedNotesId) {
+        saveStoredPersonalNotesRoomId(session.userId, syncedNotesId);
+        setPersonalNotesRoomId(syncedNotesId);
+      }
+
+      const crypto = cryptoRef.current;
+      const decryptedLookup: DecryptedEventLookup = new Map();
+
+      // Only the leader feeds to_device/device_lists directly into the shared IndexedDB crypto store
+      if (!fromLeaderBroadcast && crypto && !crypto.isClosed()) {
+        try {
+          await crypto.receiveSyncChanges(res);
+          refreshSasVerifications();
+        } catch {
+          // Keep sync moving even if a transient crypto request fails
+        }
+      }
+
+      if (cancelled) return;
+
+      // Track members of encrypted rooms & decrypt m.room.encrypted timeline events
+      if (res.rooms?.join) {
+        const usersToTrack = new Set<string>();
+        for (const [roomId, joined] of Object.entries(res.rooms.join)) {
+          const hasMemberDelta =
+            (joined.state?.events || []).some((e) => e.type === 'm.room.member') ||
+            (joined.timeline?.events || []).some((e) => e.type === 'm.room.member');
+          if (hasMemberDelta) {
+            joinedMembersCacheRef.current.delete(roomId);
           }
-          const syncedNotesId = extractPersonalNotesRoomId(res);
-          if (syncedNotesId) {
-            saveStoredPersonalNotesRoomId(session.userId, syncedNotesId);
-            setPersonalNotesRoomId(syncedNotesId);
+
+          const existingEncrypted = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
+          const stateEncrypted =
+            (joined.state?.events || []).some((e) => e.type === 'm.room.encryption') ||
+            (joined.timeline?.events || []).some((e) => e.type === 'm.room.encryption');
+          const isEncryptedRoom = existingEncrypted || stateEncrypted;
+
+          if (isEncryptedRoom && !fromLeaderBroadcast) {
+            for (const ev of joined.state?.events || []) {
+              if (ev.type === 'm.room.member' && ev.state_key) {
+                usersToTrack.add(ev.state_key);
+              }
+            }
+            for (const ev of joined.timeline?.events || []) {
+              if (ev.type === 'm.room.member' && ev.state_key) {
+                usersToTrack.add(ev.state_key);
+              }
+            }
           }
 
-          const crypto = cryptoRef.current;
-          const decryptedLookup: DecryptedEventLookup = new Map();
-
-          // 1. Feed to_device events, device lists, and OTK counts into OlmMachine BEFORE decrypting
           if (crypto && !crypto.isClosed()) {
-            try {
-              await crypto.receiveSyncChanges(res);
-            } catch {
-              // Keep sync moving even if a transient crypto request fails
+            for (const ev of joined.timeline?.events || []) {
+              if (ev.type === 'm.room.encrypted') {
+                const dec = await crypto.decryptRoomEvent(roomId, ev);
+                decryptedLookup.set(ev.event_id, dec);
+              }
             }
           }
+        }
 
-          if (cancelled) return;
+        if (!fromLeaderBroadcast && crypto && !crypto.isClosed() && usersToTrack.size > 0) {
+          void crypto.updateTrackedUsers(Array.from(usersToTrack)).catch(() => {
+            // Non-fatal
+          });
+        }
+      }
 
-          // 2. Track members of encrypted rooms & decrypt m.room.encrypted timeline events
-          if (res.rooms?.join) {
-            const usersToTrack = new Set<string>();
-            for (const [roomId, joined] of Object.entries(res.rooms.join)) {
-              const hasMemberDelta =
-                (joined.state?.events || []).some((e) => e.type === 'm.room.member') ||
-                (joined.timeline?.events || []).some((e) => e.type === 'm.room.member');
-              if (hasMemberDelta) {
-                joinedMembersCacheRef.current.delete(roomId);
-              }
+      if (cancelled) return;
 
-              const existingEncrypted = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
-              const stateEncrypted =
-                (joined.state?.events || []).some((e) => e.type === 'm.room.encryption') ||
-                (joined.timeline?.events || []).some((e) => e.type === 'm.room.encryption');
-              const isEncryptedRoom = existingEncrypted || stateEncrypted;
+      const prevSnapshot = roomsRef.current;
+      const mergeOptions = {
+        isInitialSync,
+        activeRoomId: activeRoomIdRef.current,
+        isWindowVisible: document.visibilityState !== 'hidden',
+      };
 
-              if (isEncryptedRoom) {
-                for (const ev of joined.state?.events || []) {
-                  if (ev.type === 'm.room.member' && ev.state_key) {
-                    usersToTrack.add(ev.state_key);
-                  }
-                }
-                for (const ev of joined.timeline?.events || []) {
-                  if (ev.type === 'm.room.member' && ev.state_key) {
-                    usersToTrack.add(ev.state_key);
-                  }
-                }
-              }
+      setRooms((prev) =>
+        mergeSyncIntoRooms(
+          prev,
+          res,
+          session.userId,
+          directRoomIdsRef.current,
+          decryptedLookup,
+          cryptoStateRef.current,
+          mergeOptions,
+        ),
+      );
 
-              if (crypto && !crypto.isClosed()) {
-                for (const ev of joined.timeline?.events || []) {
-                  if (ev.type === 'm.room.encrypted') {
-                    const dec = await crypto.decryptRoomEvent(roomId, ev);
-                    decryptedLookup.set(ev.event_id, dec);
-                  }
-                }
-              }
+      // Fire cross-platform desktop notifications only from leader tab to prevent duplicate popups
+      if (
+        !fromLeaderBroadcast &&
+        !isInitialSync &&
+        notificationsEnabledRef.current &&
+        getNotificationPermission() === 'granted'
+      ) {
+        const curT = tRef.current;
+        const isWindowInactive =
+          document.visibilityState === 'hidden' ||
+          (typeof document.hasFocus === 'function' && !document.hasFocus());
+        const icon = getBrandFaviconPngDataUri(
+          themeRef.current.resolvedTheme,
+          themeRef.current.accentPalette,
+          128,
+        );
+
+        if (notifiedEventIdsRef.current.size > 400) {
+          notifiedEventIdsRef.current.clear();
+        }
+
+        if (res.rooms?.join) {
+          for (const [roomId, joined] of Object.entries(res.rooms.join)) {
+            if (roomId === personalNotesRoomIdRef.current) continue;
+            if (!isWindowInactive && activeRoomIdRef.current === roomId) continue;
+
+            const incoming = (joined.timeline?.events || [])
+              .map((ev) => timelineEventToChatMessage(roomId, ev, decryptedLookup))
+              .filter(
+                (msg): msg is ChatMessage =>
+                  msg !== null &&
+                  msg.senderId !== session.userId &&
+                  msg.type !== 'redacted' &&
+                  !notifiedEventIdsRef.current.has(msg.id),
+              );
+
+            if (incoming.length === 0) continue;
+            for (const m of incoming) {
+              notifiedEventIdsRef.current.add(m.id);
             }
 
-            if (crypto && !crypto.isClosed() && usersToTrack.size > 0) {
-              void crypto.updateTrackedUsers(Array.from(usersToTrack)).catch(() => {
-                // Non-fatal
+            const latest = incoming[incoming.length - 1];
+            const room = prevSnapshot[roomId];
+            const senderName =
+              room?.members[latest.senderId]?.displayName ||
+              formatMatrixLocalpart(latest.senderId);
+            const roomName =
+              room?.name || room?.canonicalAlias || curT.common.unnamedRoom;
+
+            let preview = '';
+            if (latest.type === 'encrypted') {
+              preview = curT.notifications.encryptedBody;
+            } else if (latest.msgtype === 'm.image') {
+              preview = `${curT.sidebar.mediaImagePreview} ${latest.body || ''}`.trim();
+            } else if (latest.msgtype === 'm.video') {
+              preview = `${curT.sidebar.mediaVideoPreview} ${latest.body || ''}`.trim();
+            } else if (latest.msgtype === 'm.audio') {
+              preview = `${curT.sidebar.mediaAudioPreview} ${latest.filename || latest.body || ''}`.trim();
+            } else if (latest.msgtype === 'm.file') {
+              preview = `${curT.sidebar.mediaFilePreview} ${latest.filename || latest.body || ''}`.trim();
+            } else {
+              preview = latest.body;
+            }
+            if (preview.length > 140) {
+              preview = `${preview.slice(0, 140)}…`;
+            }
+
+            const isDmStyle =
+              Boolean(room?.isDirect) ||
+              roomName.trim().toLowerCase() === senderName.trim().toLowerCase();
+            const title = isDmStyle ? senderName : roomName;
+            const body = isDmStyle ? preview : `${senderName}: ${preview}`;
+
+            showBrowserNotification({
+              title,
+              body,
+              icon,
+              roomId,
+              tag: `mote-msg-${latest.id}`,
+              onClick: () => {
+                setActiveRoomId(roomId);
+                setReplyToMessage(null);
+                setEditingMessage(null);
+              },
+            });
+          }
+        }
+
+        if (res.rooms?.invite) {
+          for (const [roomId, invitedPayload] of Object.entries(res.rooms.invite)) {
+            if (prevSnapshot[roomId]?.membership === 'invite') continue;
+            const inviteKey = `invite:${roomId}`;
+            if (notifiedEventIdsRef.current.has(inviteKey)) continue;
+            notifiedEventIdsRef.current.add(inviteKey);
+
+            const inviteEvents = invitedPayload.invite_state?.events || [];
+            const nameEv = inviteEvents.find((ev) => ev.type === 'm.room.name');
+            const aliasEv = inviteEvents.find((ev) => ev.type === 'm.room.canonical_alias');
+            const selfInviteEv = inviteEvents.find(
+              (ev) => ev.type === 'm.room.member' && ev.state_key === session.userId,
+            );
+            const inviterId = selfInviteEv?.sender;
+            const inviterMemberEv = inviterId
+              ? inviteEvents.find(
+                  (ev) => ev.type === 'm.room.member' && ev.state_key === inviterId,
+                )
+              : undefined;
+
+            const inviterDisplayName =
+              typeof inviterMemberEv?.content?.displayname === 'string' &&
+              inviterMemberEv.content.displayname.trim()
+                ? inviterMemberEv.content.displayname.trim()
+                : inviterId
+                  ? formatMatrixLocalpart(inviterId)
+                  : curT.common.unknownUser;
+            const roomLabel =
+              (typeof nameEv?.content?.name === 'string' && nameEv.content.name.trim()) ||
+              (typeof aliasEv?.content?.alias === 'string' && aliasEv.content.alias.trim()) ||
+              curT.common.unnamedRoom;
+
+            showBrowserNotification({
+              title: curT.notifications.inviteTitle,
+              body: interpolate(curT.notifications.inviteBody, {
+                sender: inviterDisplayName,
+                room: roomLabel,
+              }),
+              icon,
+              roomId,
+              tag: `mote-invite-${roomId}`,
+            });
+          }
+        }
+      }
+    };
+
+    const startSyncLoop = () => {
+      if (cancelled || syncLoopRef.current) return;
+      const loop = new MatrixSyncLoop(
+        session,
+        {
+          onStatusChange: (status, errMsg) => {
+            setSyncStatus(status);
+            setSyncError(errMsg || null);
+            if (status !== 'idle') {
+              tabCoordRef.current?.broadcast({
+                type: 'SYNC_STATUS',
+                status,
+                error: errMsg || null,
               });
             }
-          }
-
-          if (cancelled) return;
-
-          const prevSnapshot = roomsRef.current;
-          const mergeOptions = {
-            isInitialSync,
-            activeRoomId: activeRoomIdRef.current,
-            isWindowVisible: document.visibilityState !== 'hidden',
-          };
-
-          setRooms((prev) =>
-            mergeSyncIntoRooms(
-              prev,
-              res,
-              session.userId,
-              directRoomIdsRef.current,
-              decryptedLookup,
-              cryptoStateRef.current,
-              mergeOptions,
-            ),
-          );
-
-          // 3. Fire cross-platform desktop notifications for new incremental messages & invites
-          if (
-            !isInitialSync &&
-            notificationsEnabledRef.current &&
-            getNotificationPermission() === 'granted'
-          ) {
-            const curT = tRef.current;
-            const isWindowInactive =
-              document.visibilityState === 'hidden' ||
-              (typeof document.hasFocus === 'function' && !document.hasFocus());
-            const icon = getBrandFaviconPngDataUri(
-              themeRef.current.resolvedTheme,
-              themeRef.current.accentPalette,
-              128,
-            );
-
-            // Prevent unbounded growth of deduplication set
-            if (notifiedEventIdsRef.current.size > 400) {
-              notifiedEventIdsRef.current.clear();
-            }
-
-            // New messages in joined rooms
-            if (res.rooms?.join) {
-              for (const [roomId, joined] of Object.entries(res.rooms.join)) {
-                if (roomId === personalNotesRoomIdRef.current) continue;
-                if (!isWindowInactive && activeRoomIdRef.current === roomId) continue;
-
-                const incoming = (joined.timeline?.events || [])
-                  .map((ev) => timelineEventToChatMessage(roomId, ev, decryptedLookup))
-                  .filter(
-                    (msg): msg is ChatMessage =>
-                      msg !== null &&
-                      msg.senderId !== session.userId &&
-                      msg.type !== 'redacted' &&
-                      !notifiedEventIdsRef.current.has(msg.id),
-                  );
-
-                if (incoming.length === 0) continue;
-                for (const m of incoming) {
-                  notifiedEventIdsRef.current.add(m.id);
-                }
-
-                const latest = incoming[incoming.length - 1];
-                const room = prevSnapshot[roomId];
-                const senderName =
-                  room?.members[latest.senderId]?.displayName ||
-                  formatMatrixLocalpart(latest.senderId);
-                const roomName =
-                  room?.name || room?.canonicalAlias || curT.common.unnamedRoom;
-
-                let preview = '';
-                if (latest.type === 'encrypted') {
-                  preview = curT.notifications.encryptedBody;
-                } else if (latest.msgtype === 'm.image') {
-                  preview = `${curT.sidebar.mediaImagePreview} ${latest.body || ''}`.trim();
-                } else if (latest.msgtype === 'm.video') {
-                  preview = `${curT.sidebar.mediaVideoPreview} ${latest.body || ''}`.trim();
-                } else if (latest.msgtype === 'm.audio') {
-                  preview = `${curT.sidebar.mediaAudioPreview} ${latest.filename || latest.body || ''}`.trim();
-                } else if (latest.msgtype === 'm.file') {
-                  preview = `${curT.sidebar.mediaFilePreview} ${latest.filename || latest.body || ''}`.trim();
-                } else {
-                  preview = latest.body;
-                }
-                if (preview.length > 140) {
-                  preview = `${preview.slice(0, 140)}…`;
-                }
-
-                const isDmStyle =
-                  Boolean(room?.isDirect) ||
-                  roomName.trim().toLowerCase() === senderName.trim().toLowerCase();
-                const title = isDmStyle ? senderName : roomName;
-                const body = isDmStyle ? preview : `${senderName}: ${preview}`;
-
-                showBrowserNotification({
-                  title,
-                  body,
-                  icon,
-                  roomId,
-                  tag: `mote-msg-${latest.id}`,
-                  onClick: () => {
-                    setActiveRoomId(roomId);
-                    setReplyToMessage(null);
-                  },
-                });
-              }
-            }
-
-            // Newly arrived room invites
-            if (res.rooms?.invite) {
-              for (const [roomId, invitedPayload] of Object.entries(res.rooms.invite)) {
-                if (prevSnapshot[roomId]?.membership === 'invite') continue;
-                const inviteKey = `invite:${roomId}`;
-                if (notifiedEventIdsRef.current.has(inviteKey)) continue;
-                notifiedEventIdsRef.current.add(inviteKey);
-
-                const inviteEvents = invitedPayload.invite_state?.events || [];
-                const nameEv = inviteEvents.find((ev) => ev.type === 'm.room.name');
-                const aliasEv = inviteEvents.find((ev) => ev.type === 'm.room.canonical_alias');
-                const selfInviteEv = inviteEvents.find(
-                  (ev) => ev.type === 'm.room.member' && ev.state_key === session.userId,
-                );
-                const inviterId = selfInviteEv?.sender;
-                const inviterMemberEv = inviterId
-                  ? inviteEvents.find(
-                      (ev) => ev.type === 'm.room.member' && ev.state_key === inviterId,
-                    )
-                  : undefined;
-
-                const inviterDisplayName =
-                  typeof inviterMemberEv?.content?.displayname === 'string' &&
-                  inviterMemberEv.content.displayname.trim()
-                    ? inviterMemberEv.content.displayname.trim()
-                    : inviterId
-                      ? formatMatrixLocalpart(inviterId)
-                      : curT.common.unknownUser;
-                const roomLabel =
-                  (typeof nameEv?.content?.name === 'string' && nameEv.content.name.trim()) ||
-                  (typeof aliasEv?.content?.alias === 'string' && aliasEv.content.alias.trim()) ||
-                  curT.common.unnamedRoom;
-
-                showBrowserNotification({
-                  title: curT.notifications.inviteTitle,
-                  body: interpolate(curT.notifications.inviteBody, {
-                    sender: inviterDisplayName,
-                    room: roomLabel,
-                  }),
-                  icon,
-                  roomId,
-                  tag: `mote-invite-${roomId}`,
-                });
-              }
-            }
-          }
+          },
+          onSyncData: async (res, isInitialSync) => {
+            await processSyncResponse(res, isInitialSync, false);
+            tabCoordRef.current?.broadcast({
+              type: 'SYNC_RESPONSE',
+              sync: res,
+            });
+          },
+          onAuthExpired: () => {
+            closeAllNotifications();
+            cryptoRef.current?.close();
+            cryptoRef.current = null;
+            cryptoStateRef.current = 'initializing';
+            setCryptoStatus({ state: 'idle' });
+            setSasVerifications([]);
+            saveSession(null);
+            void clearRoomCache(session);
+            clearMediaObjectUrlCache();
+            setSession(null);
+            setRooms({});
+            setActiveRoomId(null);
+            setPersonalNotesRoomId(null);
+          },
         },
-        onAuthExpired: () => {
-          closeAllNotifications();
-          cryptoRef.current?.close();
-          cryptoRef.current = null;
-          cryptoStateRef.current = 'initializing';
-          setCryptoStatus({ state: 'idle' });
-          saveSession(null);
-          clearMediaObjectUrlCache();
-          setSession(null);
-          setRooms({});
-          setActiveRoomId(null);
-          setPersonalNotesRoomId(null);
-        },
-      });
+        latestNextBatchRef.current,
+      );
 
       syncLoopRef.current = loop;
       loop.start();
@@ -844,9 +1020,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     void (async () => {
       try {
         const { MatrixCryptoManager } = await import('../api/matrix/crypto');
-        const manager = await MatrixCryptoManager.create(session, (updatedRoomIds) => {
-          void retryUndecryptedRooms(updatedRoomIds);
-        });
+        const manager = await MatrixCryptoManager.create(
+          session,
+          (updatedRoomIds) => {
+            void retryUndecryptedRooms(updatedRoomIds);
+          },
+          () => {
+            refreshSasVerifications();
+          },
+        );
         if (cancelled) {
           manager.close();
           return;
@@ -858,6 +1040,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           ed25519Key: manager.ed25519Key,
           curve25519Key: manager.curve25519Key,
         });
+        refreshSasVerifications();
       } catch (err) {
         if (cancelled) return;
         const message = err instanceof Error ? err.message : 'Crypto initialization failed';
@@ -869,11 +1052,53 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         });
       }
 
-      startSyncLoop();
+      if (cancelled) return;
+
+      // Multi-tab coordinator: only one tab runs /sync; followers receive live updates and auto-promote if leader closes
+      const coord = new TabCoordinator(`${session.homeserverUrl}::${session.userId}`, {
+        onLeaderChange: (isLeader) => {
+          if (cancelled) return;
+          if (isLeader) {
+            startSyncLoop();
+          }
+        },
+        onMessage: (msg) => {
+          if (cancelled) return;
+          if (msg.type === 'SYNC_RESPONSE') {
+            setSyncStatus('connected');
+            setSyncError(null);
+            void processSyncResponse(msg.sync, false, true);
+          } else if (msg.type === 'SYNC_STATUS') {
+            setSyncStatus(msg.status);
+            setSyncError(msg.error || null);
+          } else if (msg.type === 'SIGNED_OUT') {
+            closeAllNotifications();
+            syncLoopRef.current?.stop();
+            syncLoopRef.current = null;
+            cryptoRef.current?.close();
+            cryptoRef.current = null;
+            saveSession(null);
+            setSession(null);
+            setRooms({});
+            setActiveRoomId(null);
+          } else if (msg.type === 'CRYPTO_KEYS_IMPORTED') {
+            const targetIds = msg.roomIds || Object.keys(roomsRef.current);
+            void retryUndecryptedRooms(targetIds);
+          }
+        },
+      });
+      tabCoordRef.current = coord;
+
+      if (!coord.isLeader()) {
+        // Follower tab: mark connected once cached rooms are ready; if cache is empty, stay connecting until leader syncs
+        setSyncStatus(Object.keys(roomsRef.current).length > 0 ? 'connected' : 'connecting');
+      }
     })();
 
     return () => {
       cancelled = true;
+      tabCoordRef.current?.close();
+      tabCoordRef.current = null;
       syncLoopRef.current?.stop();
       syncLoopRef.current = null;
       cryptoRef.current?.close();
@@ -1032,13 +1257,19 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signOut = useCallback(async () => {
     closeAllNotifications();
+    tabCoordRef.current?.broadcast({ type: 'SIGNED_OUT' });
+    tabCoordRef.current?.close();
+    tabCoordRef.current = null;
     syncLoopRef.current?.stop();
     cryptoRef.current?.close();
     cryptoRef.current = null;
     cryptoStateRef.current = 'initializing';
+    latestNextBatchRef.current = undefined;
     joinedMembersCacheRef.current.clear();
     notifiedEventIdsRef.current.clear();
     if (session) {
+      await clearRoomCache(session);
+      clearAllDrafts(session.userId);
       await logoutSession(session);
     }
     saveSession(null);
@@ -1046,10 +1277,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     directRoomIdsRef.current = new Set();
     lastReadSentRef.current = {};
     setCryptoStatus({ state: 'idle' });
+    setSasVerifications([]);
     setSession(null);
     setRooms({});
     setActiveRoomId(null);
     setReplyToMessage(null);
+    setEditingMessage(null);
     setLightboxItem(null);
   }, [session]);
 
@@ -1075,6 +1308,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setActiveRoomId(roomId);
     setReplyToMessage(null);
+    setEditingMessage(null);
   }, []);
 
   const updateRoomMessage = useCallback(
@@ -1242,6 +1476,206 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session, insertOptimisticMessage, dispatchTextPayload],
   );
 
+  const editMessage = useCallback(
+    async (roomId: string, targetEventId: string, newBody: string) => {
+      if (!session) return;
+      const trimmed = newBody.trim();
+      if (!trimmed) return;
+      const txnId = createTxnId();
+      const now = Date.now();
+      const isEncryptedRoom = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
+
+      // Optimistic local update
+      updateRoomMessage(
+        roomId,
+        (m) => m.id === targetEventId,
+        (m) => ({
+          ...m,
+          body: trimmed,
+          isEdited: true,
+          editedAt: now,
+        }),
+      );
+      setEditingMessage(null);
+
+      const content: MatrixMessageContent = {
+        msgtype: 'm.text',
+        body: `* ${trimmed}`,
+        'm.new_content': {
+          msgtype: 'm.text',
+          body: trimmed,
+        },
+        'm.relates_to': {
+          rel_type: 'm.replace',
+          event_id: targetEventId,
+        },
+      };
+
+      try {
+        if (isEncryptedRoom) {
+          const crypto = cryptoRef.current;
+          if (!crypto || crypto.isClosed()) {
+            throw new Error('Matrix E2EE engine is not ready');
+          }
+          const recipients = await getEncryptedRoomRecipients(roomId);
+          const encryptedContent = await crypto.encryptRoomMessage(roomId, recipients, content);
+          await sendRoomEvent(session, roomId, 'm.room.encrypted', txnId, encryptedContent);
+        } else {
+          await sendRoomMessage(session, roomId, txnId, content);
+        }
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Failed to edit message');
+      }
+    },
+    [session, getEncryptedRoomRecipients, updateRoomMessage, pushToast],
+  );
+
+  const redactMessage = useCallback(
+    async (roomId: string, targetEventId: string, reason?: string) => {
+      if (!session) return;
+      const txnId = createTxnId();
+
+      // Optimistic local redaction
+      updateRoomMessage(
+        roomId,
+        (m) => m.id === targetEventId,
+        (m) => ({
+          ...m,
+          type: 'redacted',
+          body: '',
+          mxcUrl: undefined,
+          encryptedFile: undefined,
+          mediaInfo: undefined,
+          reactions: undefined,
+        }),
+      );
+
+      try {
+        await redactRoomEvent(session, roomId, targetEventId, txnId, reason);
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Failed to redact message');
+      }
+    },
+    [session, updateRoomMessage, pushToast],
+  );
+
+  const toggleReaction = useCallback(
+    async (roomId: string, targetEventId: string, emoji: string) => {
+      if (!session || !emoji) return;
+      const room = roomsRef.current[roomId];
+      const target = room?.messages.find((m) => m.id === targetEventId);
+      if (!target || target.type === 'redacted' || target.status !== 'sent') return;
+
+      const existingGroup = target.reactions?.[emoji];
+      const existingEventId = existingGroup?.eventIds?.[session.userId];
+      const txnId = createTxnId();
+
+      if (existingEventId) {
+        // Optimistically remove own reaction
+        updateRoomMessage(
+          roomId,
+          (m) => m.id === targetEventId,
+          (m) => {
+            const cur = { ...(m.reactions || {}) };
+            const group = cur[emoji];
+            if (!group) return m;
+            const nextUsers = group.users.filter((u) => u !== session.userId);
+            const nextEventIds = { ...group.eventIds };
+            delete nextEventIds[session.userId];
+            if (nextUsers.length === 0) {
+              delete cur[emoji];
+            } else {
+              cur[emoji] = { key: emoji, users: nextUsers, eventIds: nextEventIds };
+            }
+            return {
+              ...m,
+              reactions: Object.keys(cur).length > 0 ? cur : undefined,
+            };
+          },
+        );
+        try {
+          if (!existingEventId.startsWith('cw_')) {
+            await redactRoomEvent(session, roomId, existingEventId, txnId);
+          }
+        } catch (err) {
+          pushToast('error', err instanceof Error ? err.message : 'Failed to remove reaction');
+        }
+        return;
+      }
+
+      // Optimistically add own reaction
+      updateRoomMessage(
+        roomId,
+        (m) => m.id === targetEventId,
+        (m) => {
+          const cur = { ...(m.reactions || {}) };
+          const group = cur[emoji];
+          const nextUsers = group?.users.includes(session.userId)
+            ? group.users
+            : [...(group?.users || []), session.userId];
+          cur[emoji] = {
+            key: emoji,
+            users: nextUsers,
+            eventIds: { ...(group?.eventIds || {}), [session.userId]: txnId },
+          };
+          return { ...m, reactions: cur };
+        },
+      );
+
+      const reactionContent = {
+        'm.relates_to': {
+          rel_type: 'm.annotation',
+          event_id: targetEventId,
+          key: emoji,
+        },
+      };
+
+      const isEncryptedRoom = Boolean(room?.encryption.isEncrypted);
+      try {
+        let res: { event_id: string };
+        if (isEncryptedRoom) {
+          const crypto = cryptoRef.current;
+          if (!crypto || crypto.isClosed()) {
+            throw new Error('Matrix E2EE engine is not ready');
+          }
+          const recipients = await getEncryptedRoomRecipients(roomId);
+          const encryptedContent = await crypto.encryptRoomEvent(
+            roomId,
+            recipients,
+            'm.reaction',
+            reactionContent,
+          );
+          res = await sendRoomEvent(session, roomId, 'm.room.encrypted', txnId, encryptedContent);
+        } else {
+          res = await sendRoomEvent(session, roomId, 'm.reaction', txnId, reactionContent);
+        }
+
+        // Update local optimistic reaction txnId with real event_id so toggling off works immediately
+        updateRoomMessage(
+          roomId,
+          (m) => m.id === targetEventId,
+          (m) => {
+            const group = m.reactions?.[emoji];
+            if (!group) return m;
+            return {
+              ...m,
+              reactions: {
+                ...m.reactions,
+                [emoji]: {
+                  ...group,
+                  eventIds: { ...group.eventIds, [session.userId]: res.event_id },
+                },
+              },
+            };
+          },
+        );
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Failed to send reaction');
+      }
+    },
+    [session, getEncryptedRoomRecipients, updateRoomMessage, pushToast],
+  );
+
   const dispatchMediaPayload = useCallback(
     async (
       roomId: string,
@@ -1252,6 +1686,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       caption: string,
       replyToEventId?: string,
       mentions?: MessageMentions,
+      thumbnailFile?: File,
+      thumbnailMeta?: { width: number; height: number; mimetype: string; size: number },
     ) => {
       if (!session) return;
       const isEncryptedRoom = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
@@ -1259,6 +1695,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         let fileToUpload = file;
         let encryptedFileMeta: MatrixEncryptedFile | undefined;
+        let enrichedInfo: ChatMessage['mediaInfo'] = mediaInfo ? { ...mediaInfo } : undefined;
 
         if (isEncryptedRoom) {
           const crypto = cryptoRef.current;
@@ -1266,6 +1703,30 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             throw new Error('Matrix E2EE engine is not ready');
           }
           const { encryptMediaAttachment } = await import('../api/matrix/crypto');
+
+          // Encrypt and upload lightweight thumbnail first when available
+          if (thumbnailFile && thumbnailMeta) {
+            try {
+              const encThumb = await encryptMediaAttachment(thumbnailFile);
+              const thumbUpload = await uploadMediaWithProgress(session, encThumb.encryptedFile);
+              enrichedInfo = {
+                ...(enrichedInfo || {}),
+                thumbnail_file: {
+                  ...encThumb.encryptionInfo,
+                  url: thumbUpload.content_uri,
+                },
+                thumbnail_info: {
+                  mimetype: thumbnailMeta.mimetype,
+                  size: thumbnailMeta.size,
+                  w: thumbnailMeta.width,
+                  h: thumbnailMeta.height,
+                },
+              };
+            } catch {
+              // Non-fatal thumbnail upload error
+            }
+          }
+
           const { encryptedFile, encryptionInfo } = await encryptMediaAttachment(file);
           fileToUpload = encryptedFile;
 
@@ -1291,6 +1752,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               uploadProgress: 100,
               mxcUrl: uploadRes.content_uri,
               encryptedFile: encryptedFileMeta,
+              mediaInfo: enrichedInfo,
             }),
           );
 
@@ -1300,7 +1762,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             body: bodyText,
             filename: file.name,
             file: encryptedFileMeta,
-            info: mediaInfo,
+            info: enrichedInfo,
           };
           if (replyToEventId) {
             content['m.relates_to'] = {
@@ -1329,6 +1791,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               id: sendRes.event_id,
               mxcUrl: uploadRes.content_uri,
               encryptedFile: encryptedFileMeta,
+              mediaInfo: enrichedInfo,
               isEncryptedOrigin: true,
               status: 'sent',
               uploadProgress: undefined,
@@ -1337,6 +1800,25 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }),
           );
           return;
+        }
+
+        // Plaintext room: upload optional thumbnail first
+        if (thumbnailFile && thumbnailMeta) {
+          try {
+            const thumbUpload = await uploadMediaWithProgress(session, thumbnailFile);
+            enrichedInfo = {
+              ...(enrichedInfo || {}),
+              thumbnail_url: thumbUpload.content_uri,
+              thumbnail_info: {
+                mimetype: thumbnailMeta.mimetype,
+                size: thumbnailMeta.size,
+                w: thumbnailMeta.width,
+                h: thumbnailMeta.height,
+              },
+            };
+          } catch {
+            // Non-fatal thumbnail upload error
+          }
         }
 
         const uploadRes = await uploadMediaWithProgress(session, fileToUpload, (progress) => {
@@ -1355,6 +1837,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             status: 'sending',
             uploadProgress: 100,
             mxcUrl: uploadRes.content_uri,
+            mediaInfo: enrichedInfo,
           }),
         );
 
@@ -1364,7 +1847,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           body: bodyText,
           filename: file.name,
           url: uploadRes.content_uri,
-          info: mediaInfo,
+          info: enrichedInfo,
         };
         if (replyToEventId) {
           content['m.relates_to'] = {
@@ -1383,6 +1866,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ...m,
             id: sendRes.event_id,
             mxcUrl: uploadRes.content_uri,
+            mediaInfo: enrichedInfo,
             status: 'sent',
             uploadProgress: undefined,
             errorMessage: undefined,
@@ -1412,12 +1896,33 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       caption: string,
       replyToEventId?: string,
       mentions?: MessageMentions,
+      options?: { compressImages?: boolean },
     ) => {
       if (!session || attachments.length === 0) return;
       setReplyToMessage(null);
+      const shouldCompress = options?.compressImages !== false;
+
+      // Optimize images (compress oversized rasters + generate lightweight thumbnails)
+      const prepared = await Promise.all(
+        attachments.map(async (att) => {
+          if (att.kind === 'image') {
+            const opt = await optimizeImageForUpload(att.file, { compress: shouldCompress });
+            return {
+              att: {
+                ...att,
+                file: opt.file,
+                width: opt.width ?? att.width,
+                height: opt.height ?? att.height,
+              },
+              thumbnail: opt.thumbnail,
+            };
+          }
+          return { att, thumbnail: undefined };
+        }),
+      );
 
       // Insert optimistic cards immediately for all selected attachments
-      const jobs = attachments.map((att, index) => {
+      const jobs = prepared.map(({ att, thumbnail }, index) => {
         const txnId = createTxnId();
         const msgtype = kindToMatrixMsgType(att.kind);
         const mediaInfo = buildMediaInfoFromAttachment(att);
@@ -1461,6 +1966,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           caption: itemCaption,
           replyToEventId: index === 0 ? replyToEventId : undefined,
           mentions: itemMentions,
+          thumbnail,
         };
       });
 
@@ -1475,6 +1981,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           job.caption,
           job.replyToEventId,
           job.mentions,
+          job.thumbnail?.file,
+          job.thumbnail
+            ? {
+                width: job.thumbnail.width,
+                height: job.thumbnail.height,
+                mimetype: job.thumbnail.mimetype,
+                size: job.thumbnail.size,
+              }
+            : undefined,
         );
       }
     },
@@ -1483,7 +1998,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const retryMessage = useCallback(
     async (roomId: string, messageId: string) => {
-      const room = rooms[roomId];
+      const room = roomsRef.current[roomId];
       const msg = room?.messages.find((m) => m.id === messageId);
       if (!msg || !msg.retryPayload) return;
 
@@ -1528,7 +2043,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         );
       }
     },
-    [rooms, updateRoomMessage, dispatchMediaPayload, dispatchTextPayload],
+    [updateRoomMessage, dispatchMediaPayload, dispatchTextPayload],
   );
 
   const removeFailedMessage = useCallback((roomId: string, messageId: string) => {
@@ -1552,7 +2067,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadEarlierHistory = useCallback(
     async (roomId: string) => {
       if (!session) return;
-      const room = rooms[roomId];
+      const room = roomsRef.current[roomId];
       if (!room || !room.prevBatch || room.isLoadingHistory || !room.hasMoreHistory) return;
 
       setRooms((prev) => {
@@ -1576,17 +2091,40 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         }
-        const olderMessages = (res.chunk || [])
-          .map((ev) => timelineEventToChatMessage(roomId, ev, decryptedLookup))
-          .filter((m): m is ChatMessage => m !== null);
+
+        const olderMessages: ChatMessage[] = [];
+        const olderEdits: TimelineEditPatch[] = [];
+        const olderReactions: TimelineReactionPatch[] = [];
+        const olderRedactions = new Set<string>();
+
+        for (const ev of res.chunk || []) {
+          if (ev.type === 'm.room.redaction') {
+            const targetId =
+              (ev as unknown as { redacts?: string }).redacts ||
+              (typeof ev.content?.redacts === 'string' ? ev.content.redacts : undefined);
+            if (targetId) olderRedactions.add(targetId);
+          }
+          const rels = extractTimelineRelations(ev, decryptedLookup);
+          if (rels.edit) olderEdits.push(rels.edit);
+          if (rels.reaction) olderReactions.push(rels.reaction);
+
+          const converted = timelineEventToChatMessage(roomId, ev, decryptedLookup);
+          if (converted) olderMessages.push(converted);
+        }
 
         setRooms((prev) => {
           const current = prev[roomId];
           if (!current) return prev;
           const existingIds = new Set(current.messages.map((m) => m.id));
           const uniqueOlder = olderMessages.filter((m) => !existingIds.has(m.id));
-          const merged = [...uniqueOlder, ...current.messages].sort(
+          const combined = [...uniqueOlder, ...current.messages].sort(
             (a, b) => a.timestamp - b.timestamp,
+          );
+          const merged = applyRelationsAndRedactions(
+            combined,
+            olderEdits,
+            olderReactions,
+            olderRedactions,
           );
           return {
             ...prev,
@@ -1611,7 +2149,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         pushToast('error', err instanceof Error ? err.message : 'Failed to load history');
       }
     },
-    [session, rooms, pushToast],
+    [session, pushToast],
   );
 
   const acceptInvite = useCallback(
@@ -1957,7 +2495,237 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [session],
   );
 
+  const redecryptAllPendingRooms = useCallback(async () => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) return;
+    const currentRooms = roomsRef.current;
+    const updates = new Map<string, Map<string, ChatMessage>>();
+
+    for (const [roomId, room] of Object.entries(currentRooms)) {
+      const pending = room.messages.filter(
+        (m) => m.type === 'encrypted' && Boolean(m.rawEncryptedEvent),
+      );
+      if (pending.length === 0) continue;
+      const decryptedByEventId = new Map<string, ChatMessage>();
+      for (const msg of pending) {
+        if (!msg.rawEncryptedEvent || crypto.isClosed()) break;
+        const result = await crypto.decryptRoomEvent(roomId, msg.rawEncryptedEvent);
+        if (result.ok) {
+          const lookup: DecryptedEventLookup = new Map([[msg.rawEncryptedEvent.event_id, result]]);
+          const converted = timelineEventToChatMessage(roomId, msg.rawEncryptedEvent, lookup);
+          if (converted) {
+            decryptedByEventId.set(msg.id, converted);
+          }
+        }
+      }
+      if (decryptedByEventId.size > 0) {
+        updates.set(roomId, decryptedByEventId);
+      }
+    }
+
+    if (updates.size === 0) return;
+    setRooms((prev) => {
+      let changed = false;
+      const next: Record<string, ChatRoom> = { ...prev };
+      for (const [roomId, replacements] of updates.entries()) {
+        const room = prev[roomId];
+        if (!room) continue;
+        changed = true;
+        next[roomId] = {
+          ...room,
+          messages: room.messages.map((m) => replacements.get(m.id) || m),
+        };
+      }
+      return changed ? next : prev;
+    });
+  }, []);
+
+  const getKeyBackupStatus = useCallback(async (): Promise<KeyBackupInfo> => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) {
+      return { hasServerBackup: false, localBackupEnabled: false };
+    }
+    return crypto.getKeyBackupStatus();
+  }, []);
+
+  const createServerKeyBackup = useCallback(async () => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) {
+      throw new Error('Matrix E2EE engine is not ready');
+    }
+    return crypto.createServerKeyBackup();
+  }, []);
+
+  const restoreServerKeyBackup = useCallback(
+    async (recoveryKey: string) => {
+      const crypto = cryptoRef.current;
+      if (!crypto || crypto.isClosed()) {
+        throw new Error('Matrix E2EE engine is not ready');
+      }
+      const res = await crypto.restoreServerKeyBackup(recoveryKey);
+      await redecryptAllPendingRooms();
+      tabCoordRef.current?.broadcast({ type: 'CRYPTO_KEYS_IMPORTED' });
+      return res;
+    },
+    [redecryptAllPendingRooms],
+  );
+
+  const exportLocalRoomKeys = useCallback(async () => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) {
+      throw new Error('Matrix E2EE engine is not ready');
+    }
+    return crypto.exportLocalRoomKeysJson();
+  }, []);
+
+  const importLocalRoomKeys = useCallback(
+    async (jsonText: string) => {
+      const crypto = cryptoRef.current;
+      if (!crypto || crypto.isClosed()) {
+        throw new Error('Matrix E2EE engine is not ready');
+      }
+      const res = await crypto.importLocalRoomKeysJson(jsonText);
+      await redecryptAllPendingRooms();
+      tabCoordRef.current?.broadcast({ type: 'CRYPTO_KEYS_IMPORTED' });
+      return res;
+    },
+    [redecryptAllPendingRooms],
+  );
+
+  const listMyDevices = useCallback(async (): Promise<CryptoDeviceSummary[]> => {
+    if (!session) return [];
+    const [httpDevices, cryptoDevices] = await Promise.all([
+      fetchMyDevices(session),
+      cryptoRef.current && !cryptoRef.current.isClosed()
+        ? cryptoRef.current.getOwnCryptoDevices().catch(() => [])
+        : Promise.resolve([]),
+    ]);
+    const cryptoMap = new Map(cryptoDevices.map((d) => [d.deviceId, d]));
+    return httpDevices
+      .map((d) => {
+        const c = cryptoMap.get(d.device_id);
+        const isCurrent = d.device_id === session.deviceId;
+        return {
+          deviceId: d.device_id,
+          displayName: d.display_name || c?.displayName,
+          lastSeenIp: d.last_seen_ip,
+          lastSeenTs: d.last_seen_ts,
+          ed25519Key: isCurrent ? cryptoRef.current?.ed25519Key || c?.ed25519Key : c?.ed25519Key,
+          isCurrent,
+          isVerified: isCurrent ? true : Boolean(c?.isVerified),
+          isLocallyTrusted: isCurrent ? true : Boolean(c?.isLocallyTrusted),
+          isCrossSigningTrusted: Boolean(c?.isCrossSigningTrusted),
+          isBlacklisted: Boolean(c?.isBlacklisted),
+        };
+      })
+      .sort((a, b) => {
+        if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
+        return (b.lastSeenTs || 0) - (a.lastSeenTs || 0);
+      });
+  }, [session]);
+
+  const renameDevice = useCallback(
+    async (deviceId: string, displayName: string) => {
+      if (!session) throw new Error('Not signed in');
+      await renameMyDevice(session, deviceId, displayName);
+    },
+    [session],
+  );
+
+  const deleteDevice = useCallback(
+    async (deviceId: string, password?: string) => {
+      if (!session) throw new Error('Not signed in');
+      return deleteMyDevice(session, deviceId, password);
+    },
+    [session],
+  );
+
+  const setDeviceVerified = useCallback(async (deviceId: string, verified: boolean) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) {
+      throw new Error('Matrix E2EE engine is not ready');
+    }
+    await crypto.setDeviceLocalTrust(deviceId, verified);
+  }, []);
+
+  const startDeviceVerification = useCallback(async (deviceId: string) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) {
+      throw new Error('Matrix E2EE engine is not ready');
+    }
+    const state = await crypto.startDeviceSasVerification(deviceId);
+    setSasVerifications(crypto.getActiveSasVerifications());
+    return state;
+  }, []);
+
+  const acceptDeviceVerification = useCallback(async (flowId: string) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) return;
+    await crypto.acceptSasVerification(flowId);
+    setSasVerifications(crypto.getActiveSasVerifications());
+  }, []);
+
+  const startSasOnVerification = useCallback(async (flowId: string) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) return;
+    await crypto.startSasOnReadyRequest(flowId);
+    setSasVerifications(crypto.getActiveSasVerifications());
+  }, []);
+
+  const confirmDeviceVerification = useCallback(async (flowId: string) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) return;
+    await crypto.confirmSasMatch(flowId);
+    setSasVerifications(crypto.getActiveSasVerifications());
+  }, []);
+
+  const cancelDeviceVerification = useCallback(async (flowId: string) => {
+    const crypto = cryptoRef.current;
+    if (!crypto || crypto.isClosed()) return;
+    await crypto.cancelSasVerification(flowId);
+    setSasVerifications(crypto.getActiveSasVerifications());
+  }, []);
+
   const closeLightbox = useCallback(() => setLightboxItem(null), []);
+
+  const composerStateValue = useMemo<ComposerStateValue>(
+    () => ({ replyToMessage, editingMessage }),
+    [replyToMessage, editingMessage],
+  );
+
+  const chatActionsValue = useMemo<ChatActionsValue>(
+    () => ({
+      selectRoom,
+      setReplyToMessage,
+      setEditingMessage,
+      openLightbox: setLightboxItem,
+      closeLightbox,
+      pushToast,
+      dismissToast,
+      sendText,
+      editMessage,
+      redactMessage,
+      toggleReaction,
+      sendAttachments,
+      retryMessage,
+      removeFailedMessage,
+      loadEarlierHistory,
+    }),
+    [
+      selectRoom,
+      closeLightbox,
+      pushToast,
+      dismissToast,
+      sendText,
+      editMessage,
+      redactMessage,
+      toggleReaction,
+      sendAttachments,
+      retryMessage,
+      removeFailedMessage,
+      loadEarlierHistory,
+    ],
+  );
 
   const value = useMemo<ChatContextValue>(
     () => ({
@@ -1976,6 +2744,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setNotificationsEnabled,
       sendTestNotification,
       replyToMessage,
+      editingMessage,
+      sasVerifications,
       lightboxItem,
       toasts,
       signInWithPassword,
@@ -1985,11 +2755,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       reconnectSync,
       selectRoom,
       setReplyToMessage,
+      setEditingMessage,
       openLightbox: setLightboxItem,
       closeLightbox,
       pushToast,
       dismissToast,
       sendText,
+      editMessage,
+      redactMessage,
+      toggleReaction,
       sendAttachments,
       retryMessage,
       removeFailedMessage,
@@ -2005,6 +2779,20 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateRoomSettings,
       inviteUserToRoom,
       searchDirectoryUsers,
+      getKeyBackupStatus,
+      createServerKeyBackup,
+      restoreServerKeyBackup,
+      exportLocalRoomKeys,
+      importLocalRoomKeys,
+      listMyDevices,
+      renameDevice,
+      deleteDevice,
+      setDeviceVerified,
+      startDeviceVerification,
+      acceptDeviceVerification,
+      startSasOnVerification,
+      confirmDeviceVerification,
+      cancelDeviceVerification,
     }),
     [
       session,
@@ -2022,6 +2810,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setNotificationsEnabled,
       sendTestNotification,
       replyToMessage,
+      editingMessage,
+      sasVerifications,
       lightboxItem,
       toasts,
       signInWithPassword,
@@ -2034,6 +2824,9 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       pushToast,
       dismissToast,
       sendText,
+      editMessage,
+      redactMessage,
+      toggleReaction,
       sendAttachments,
       retryMessage,
       removeFailedMessage,
@@ -2049,14 +2842,34 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       updateRoomSettings,
       inviteUserToRoom,
       searchDirectoryUsers,
+      getKeyBackupStatus,
+      createServerKeyBackup,
+      restoreServerKeyBackup,
+      exportLocalRoomKeys,
+      importLocalRoomKeys,
+      listMyDevices,
+      renameDevice,
+      deleteDevice,
+      setDeviceVerified,
+      startDeviceVerification,
+      acceptDeviceVerification,
+      startSasOnVerification,
+      confirmDeviceVerification,
+      cancelDeviceVerification,
     ],
   );
 
   return (
     <SessionContext.Provider value={session}>
-      <OpenLightboxContext.Provider value={setLightboxItem}>
-        <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
-      </OpenLightboxContext.Provider>
+      <CryptoStatusContext.Provider value={cryptoStatus}>
+        <OpenLightboxContext.Provider value={setLightboxItem}>
+          <ComposerStateContext.Provider value={composerStateValue}>
+            <ChatActionsContext.Provider value={chatActionsValue}>
+              <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+            </ChatActionsContext.Provider>
+          </ComposerStateContext.Provider>
+        </OpenLightboxContext.Provider>
+      </CryptoStatusContext.Provider>
     </SessionContext.Provider>
   );
 };
@@ -2065,8 +2878,24 @@ export function useSession(): MatrixSession | null {
   return useContext(SessionContext);
 }
 
+export function useCryptoStatus(): CryptoEngineStatus {
+  return useContext(CryptoStatusContext);
+}
+
 export function useOpenLightbox(): (item: LightboxItem) => void {
   return useContext(OpenLightboxContext);
+}
+
+export function useComposerState(): ComposerStateValue {
+  return useContext(ComposerStateContext);
+}
+
+export function useChatActions(): ChatActionsValue {
+  const ctx = useContext(ChatActionsContext);
+  if (!ctx) {
+    throw new Error('useChatActions must be used within ChatProvider');
+  }
+  return ctx;
 }
 
 export function useChat(): ChatContextValue {

@@ -700,8 +700,218 @@ export async function putUserAccountData(
   );
 }
 
+export async function redactRoomEvent(
+  session: MatrixSession,
+  roomId: string,
+  eventId: string,
+  txnId: string,
+  reason?: string,
+): Promise<{ event_id: string }> {
+  return matrixRequest<{ event_id: string }>(
+    session.homeserverUrl,
+    `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/redact/${encodeURIComponent(eventId)}/${encodeURIComponent(txnId)}`,
+    {
+      method: 'PUT',
+      accessToken: session.accessToken,
+      body: reason ? { reason } : {},
+    },
+  );
+}
+
+export async function fetchMyDevices(session: MatrixSession): Promise<
+  Array<{
+    device_id: string;
+    display_name?: string;
+    last_seen_ip?: string;
+    last_seen_ts?: number;
+  }>
+> {
+  const res = await matrixRequest<{
+    devices?: Array<{
+      device_id: string;
+      display_name?: string;
+      last_seen_ip?: string;
+      last_seen_ts?: number;
+    }>;
+  }>(session.homeserverUrl, '/_matrix/client/v3/devices', {
+    method: 'GET',
+    accessToken: session.accessToken,
+  });
+  return res.devices || [];
+}
+
+export async function renameMyDevice(
+  session: MatrixSession,
+  deviceId: string,
+  displayName: string,
+): Promise<void> {
+  await matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/devices/${encodeURIComponent(deviceId)}`,
+    {
+      method: 'PUT',
+      accessToken: session.accessToken,
+      body: { display_name: displayName.trim() },
+    },
+  );
+}
+
+export async function deleteMyDevice(
+  session: MatrixSession,
+  deviceId: string,
+  password?: string,
+): Promise<{ requiresPassword?: boolean }> {
+  const url = `${session.homeserverUrl.replace(/\/+$/, '')}/_matrix/client/v3/devices/${encodeURIComponent(deviceId)}`;
+  const firstRes = await fetch(url, {
+    method: 'DELETE',
+    headers: {
+      Accept: 'application/json',
+      Authorization: `Bearer ${session.accessToken}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({}),
+  });
+
+  if (firstRes.ok) {
+    return {};
+  }
+
+  let data: Record<string, unknown> = {};
+  try {
+    data = (await firstRes.json()) as Record<string, unknown>;
+  } catch {
+    // ignore
+  }
+
+  if (firstRes.status === 401 && data.session) {
+    if (!password) {
+      return { requiresPassword: true };
+    }
+    const uiaaSession = String(data.session);
+    const secondRes = await fetch(url, {
+      method: 'DELETE',
+      headers: {
+        Accept: 'application/json',
+        Authorization: `Bearer ${session.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        auth: {
+          type: 'm.login.password',
+          identifier: {
+            type: 'm.id.user',
+            user: session.userId,
+          },
+          password,
+          session: uiaaSession,
+        },
+      }),
+    });
+
+    if (secondRes.ok) {
+      return {};
+    }
+
+    let errData: Record<string, unknown> = {};
+    try {
+      errData = (await secondRes.json()) as Record<string, unknown>;
+    } catch {
+      // ignore
+    }
+    throw new MatrixApiError(
+      typeof errData.error === 'string'
+        ? errData.error
+        : `Failed to delete device (HTTP ${secondRes.status})`,
+      secondRes.status,
+      typeof errData.errcode === 'string' ? errData.errcode : undefined,
+    );
+  }
+
+  throw new MatrixApiError(
+    typeof data.error === 'string'
+      ? data.error
+      : `Failed to delete device (HTTP ${firstRes.status})`,
+    firstRes.status,
+    typeof data.errcode === 'string' ? data.errcode : undefined,
+  );
+}
+
+export async function fetchRoomKeysVersion(session: MatrixSession): Promise<{
+  algorithm: string;
+  auth_data: { public_key?: string; signatures?: Record<string, Record<string, string>> };
+  count: number;
+  etag: string;
+  version: string;
+} | null> {
+  try {
+    return await matrixRequest(session.homeserverUrl, '/_matrix/client/v3/room_keys/version', {
+      method: 'GET',
+      accessToken: session.accessToken,
+    });
+  } catch (err) {
+    if (err instanceof MatrixApiError && (err.status === 404 || err.errcode === 'M_NOT_FOUND')) {
+      return null;
+    }
+    throw err;
+  }
+}
+
+export async function createRoomKeysVersion(
+  session: MatrixSession,
+  publicKeyBase64: string,
+): Promise<{ version: string }> {
+  return matrixRequest<{ version: string }>(
+    session.homeserverUrl,
+    '/_matrix/client/v3/room_keys/version',
+    {
+      method: 'POST',
+      accessToken: session.accessToken,
+      body: {
+        algorithm: 'm.megolm_backup.v1.curve25519-aes-sha2',
+        auth_data: {
+          public_key: publicKeyBase64,
+        },
+      },
+    },
+  );
+}
+
+export async function fetchBackedUpRoomKeys(
+  session: MatrixSession,
+  version: string,
+): Promise<{
+  rooms: Record<
+    string,
+    {
+      sessions: Record<
+        string,
+        {
+          first_message_index: number;
+          forwarded_count: number;
+          is_verified: boolean;
+          session_data: {
+            ciphertext: string;
+            ephemeral: string;
+            mac: string;
+          };
+        }
+      >;
+    }
+  >;
+}> {
+  return matrixRequest(
+    session.homeserverUrl,
+    `/_matrix/client/v3/room_keys/keys?version=${encodeURIComponent(version)}`,
+    {
+      method: 'GET',
+      accessToken: session.accessToken,
+    },
+  );
+}
+
 export function formatKeyFingerprint(base64Key?: string): string {
   if (!base64Key) return '';
   return base64Key.replace(/(.{4})/g, '$1 ').trim();
 }
+
 

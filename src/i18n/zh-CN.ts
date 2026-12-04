@@ -139,6 +139,7 @@ export interface TranslationDictionary {
     mediaAudioPreview: string;
     mediaFilePreview: string;
     noMessagesYet: string;
+    draftPrefix: string;
   };
   sync: {
     connecting: string;
@@ -182,6 +183,19 @@ export interface TranslationDictionary {
     encryptedFallbackDesc: string;
     encryptedAlgorithmLabel: string;
     encryptedDeviceLabel: string;
+    editedTag: string;
+    editAction: string;
+    redactAction: string;
+    redactConfirm: string;
+    reactAction: string;
+    searchButton: string;
+    searchPlaceholder: string;
+    searchNoResults: string;
+    searchMatchCount: string;
+    searchPrev: string;
+    searchNext: string;
+    incomingSasBanner: string;
+    openSecurityPanel: string;
   };
   composer: {
     placeholder: string;
@@ -202,6 +216,11 @@ export interface TranslationDictionary {
     mentionRoomDesc: string;
     mentionEmpty: string;
     mentionHint: string;
+    editingBanner: string;
+    saveEdit: string;
+    compressImagesOn: string;
+    compressImagesOff: string;
+    compressImagesHint: string;
   };
   media: {
     loadingMedia: string;
@@ -281,6 +300,8 @@ export interface TranslationDictionary {
     savedSuccess: string;
     errorAvatarTooLarge: string;
     errorAvatarType: string;
+    tabGeneral: string;
+    tabSecurity: string;
   };
   assistant: {
     name: string;
@@ -355,6 +376,73 @@ export interface TranslationDictionary {
   time: {
     today: string;
     yesterday: string;
+  };
+  pwa: {
+    installTitle: string;
+    installButton: string;
+    installIosButton: string;
+    iosGuideTitle: string;
+    iosGuideStep1: string;
+    iosGuideStep2: string;
+    offlineBanner: string;
+    installedStatus: string;
+    sectionTitle: string;
+    sectionDesc: string;
+    browserHint: string;
+  };
+  security: {
+    keyBackupTitle: string;
+    keyBackupDesc: string;
+    backupStatusActive: string;
+    backupStatusServerOnly: string;
+    backupStatusNone: string;
+    createBackupButton: string;
+    creatingBackup: string;
+    recoveryKeyNotice: string;
+    restoreInputLabel: string;
+    restoreInputPlaceholder: string;
+    restoreButton: string;
+    restoring: string;
+    restoreSuccess: string;
+    backupCreatedSuccess: string;
+    localKeysTitle: string;
+    exportKeysButton: string;
+    importKeysButton: string;
+    exportKeysSuccess: string;
+    importKeysSuccess: string;
+    devicesTitle: string;
+    devicesDesc: string;
+    refreshDevices: string;
+    currentDeviceBadge: string;
+    verifiedBadge: string;
+    unverifiedBadge: string;
+    fingerprintLabel: string;
+    lastSeenLabel: string;
+    renameDevice: string;
+    saveDeviceName: string;
+    verifySasButton: string;
+    trustLocalButton: string;
+    untrustLocalButton: string;
+    signOutDeviceButton: string;
+    deletePasswordPrompt: string;
+    deletePasswordPlaceholder: string;
+    confirmDeleteDevice: string;
+    deviceRenamedSuccess: string;
+    deviceDeletedSuccess: string;
+    deviceTrustUpdated: string;
+    sasTitle: string;
+    sasIncoming: string;
+    sasOutgoing: string;
+    sasWaitingAccept: string;
+    sasReadyHint: string;
+    sasStartButton: string;
+    sasAcceptButton: string;
+    sasCompareHint: string;
+    sasMatchButton: string;
+    sasWaitingOther: string;
+    sasDone: string;
+    sasCancelled: string;
+    sasCancelButton: string;
   };
 }
 
@@ -499,6 +587,7 @@ export const zhCN: TranslationDictionary = {
     mediaAudioPreview: '[音频]',
     mediaFilePreview: '[文件]',
     noMessagesYet: '暂无消息',
+    draftPrefix: '[草稿]',
   },
   sync: {
     connecting: '正在同步…',
@@ -542,6 +631,19 @@ export const zhCN: TranslationDictionary = {
     encryptedFallbackDesc: '本设备尚未收到该条消息的 Megolm 历史密钥（例如在当前浏览器登录前发送）。若发件端或你已登录的其他设备补发密钥，消息将自动解密显示。',
     encryptedAlgorithmLabel: '算法',
     encryptedDeviceLabel: '发送设备',
+    editedTag: '已编辑',
+    editAction: '编辑消息',
+    redactAction: '撤回消息',
+    redactConfirm: '撤回后房间内所有成员都将不再看到原消息内容，确定撤回吗？',
+    reactAction: '表情回应',
+    searchButton: '搜索聊天记录',
+    searchPlaceholder: '搜索当前房间消息…',
+    searchNoResults: '无匹配',
+    searchMatchCount: '{current} / {total}',
+    searchPrev: '上一条匹配',
+    searchNext: '下一条匹配',
+    incomingSasBanner: '收到来自设备 {device} 的跨设备安全验证请求',
+    openSecurityPanel: '去处理',
   },
   composer: {
     placeholder: '输入消息，Enter 发送，Shift + Enter 换行，支持粘贴截图或拖拽文件…',
@@ -562,6 +664,11 @@ export const zhCN: TranslationDictionary = {
     mentionRoomDesc: '通知当前房间所有成员',
     mentionEmpty: '未找到匹配的房间成员',
     mentionHint: '↑↓ 选择 · Enter 确认 · Esc 关闭',
+    editingBanner: '正在编辑消息',
+    saveEdit: '保存修改',
+    compressImagesOn: '智能压缩',
+    compressImagesOff: '原图发送',
+    compressImagesHint: '切换图片智能压缩发送或保留原图发送',
   },
   media: {
     loadingMedia: '正在加载媒体…',
@@ -641,6 +748,8 @@ export const zhCN: TranslationDictionary = {
     savedSuccess: '个人资料已更新',
     errorAvatarTooLarge: '头像图片不能超过 10 MB。',
     errorAvatarType: '请选择有效的图片文件（PNG / JPG / WebP / GIF）。',
+    tabGeneral: '基础与偏好',
+    tabSecurity: '安全与设备',
   },
   assistant: {
     name: '个人助手',
@@ -715,5 +824,72 @@ export const zhCN: TranslationDictionary = {
   time: {
     today: '今天',
     yesterday: '昨天',
+  },
+  pwa: {
+    installTitle: '安装桌面应用',
+    installButton: '安装到桌面',
+    installIosButton: '添加到主屏幕',
+    iosGuideTitle: '在 Safari 中添加到主屏幕',
+    iosGuideStep1: '点击浏览器底部或顶部的「分享」按钮。',
+    iosGuideStep2: '向下滚动并选择「添加到主屏幕」，即可作为独立应用启动。',
+    offlineBanner: '当前处于离线模式，正在浏览本地缓存记录',
+    installedStatus: '已安装为独立桌面应用',
+    sectionTitle: '桌面应用 (PWA)',
+    sectionDesc: '安装到桌面或程序坞，获得独立窗口、更快的启动速度与离线浏览体验。',
+    browserHint: '若未出现安装按钮，也可通过浏览器地址栏右侧的安装图标手动安装。',
+  },
+  security: {
+    keyBackupTitle: '端到端密钥备份与恢复',
+    keyBackupDesc: '将本地 Megolm 房间密钥加密备份到服务器，或在更换浏览器时使用恢复密钥一键解密历史消息。',
+    backupStatusActive: '已开启自动备份 · 版本 v{version}（已备份 {count} 条会话）',
+    backupStatusServerOnly: '服务器已有备份 v{version}（{count} 条会话），当前设备尚未恢复',
+    backupStatusNone: '尚未在服务器创建密钥备份',
+    createBackupButton: '创建密钥备份并生成恢复密钥',
+    creatingBackup: '正在创建备份…',
+    recoveryKeyNotice: '请立即复制并妥善保存下方恢复密钥（仅显示一次），未来在新设备登录时用于恢复历史加密消息：',
+    restoreInputLabel: '使用恢复密钥恢复历史消息',
+    restoreInputPlaceholder: '粘贴你的 Base64 恢复密钥…',
+    restoreButton: '立即恢复',
+    restoring: '正在恢复…',
+    restoreSuccess: '已恢复 {imported} / {total} 条会话密钥，正在自动重新解密消息',
+    backupCreatedSuccess: '密钥备份已创建（版本 v{version}），请立即保存恢复密钥',
+    localKeysTitle: '本地密钥文件导出 / 导入',
+    exportKeysButton: '导出密钥 (.json)',
+    importKeysButton: '导入密钥 (.json)',
+    exportKeysSuccess: '已导出本地房间密钥文件',
+    importKeysSuccess: '已导入 {imported} / {total} 条本地密钥',
+    devicesTitle: '已登录设备管理与验证',
+    devicesDesc: '查看当前账号的所有设备会话，支持重命名、踢出陌生设备，或通过 Emoji 验证码完成跨设备互信。',
+    refreshDevices: '刷新列表',
+    currentDeviceBadge: '当前设备',
+    verifiedBadge: '已验证',
+    unverifiedBadge: '未验证',
+    fingerprintLabel: '指纹',
+    lastSeenLabel: '最近活跃',
+    renameDevice: '重命名',
+    saveDeviceName: '保存',
+    verifySasButton: 'Emoji 验证',
+    trustLocalButton: '标记信任',
+    untrustLocalButton: '取消信任',
+    signOutDeviceButton: '踢出设备',
+    deletePasswordPrompt: '服务端要求验证账号密码以移除设备 {deviceId}：',
+    deletePasswordPlaceholder: '输入当前账号密码',
+    confirmDeleteDevice: '确认移除',
+    deviceRenamedSuccess: '设备名称已更新',
+    deviceDeletedSuccess: '已移除该设备会话',
+    deviceTrustUpdated: '设备信任状态已更新',
+    sasTitle: '跨设备安全验证 (SAS)',
+    sasIncoming: '来自设备 {deviceId} 的验证请求',
+    sasOutgoing: '正在与设备 {deviceId} 验证',
+    sasWaitingAccept: '等待对方设备接受验证请求…',
+    sasReadyHint: '对方已接受请求，点击下方按钮生成 Emoji 验证码。',
+    sasStartButton: '开始比对 Emoji',
+    sasAcceptButton: '接受请求',
+    sasCompareHint: '请确认两台设备上显示的 7 个 Emoji 图案与顺序完全一致：',
+    sasMatchButton: '完全一致，确认验证',
+    sasWaitingOther: '你已确认一致，正在等待对方设备确认…',
+    sasDone: '验证已完成，该设备已标记为受信任！',
+    sasCancelled: '验证已取消',
+    sasCancelButton: '取消验证',
   },
 };

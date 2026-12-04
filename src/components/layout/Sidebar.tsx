@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Loader2,
@@ -12,7 +12,9 @@ import { useChat } from '../../store/chatStore';
 import { formatRoomTimestamp, useI18n } from '../../i18n';
 import type { ChatRoom, RoomFilter } from '../../types';
 import { formatMatrixLocalpart, resolvePersonalAssistantName } from '../../api/matrix';
+import { readAllDrafts, subscribeDrafts } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
+import { PWAInstallButton } from '../common/PWAInstallButton';
 import { RoomListItem } from './RoomListItem';
 
 interface SidebarProps {
@@ -39,6 +41,16 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<RoomFilter>('all');
   const [busyInviteId, setBusyInviteId] = useState<string | null>(null);
+  const [drafts, setDrafts] = useState<Record<string, string>>(() =>
+    readAllDrafts(session?.userId),
+  );
+
+  useEffect(() => {
+    setDrafts(readAllDrafts(session?.userId));
+    return subscribeDrafts(() => {
+      setDrafts(readAllDrafts(session?.userId));
+    });
+  }, [session?.userId]);
 
   const personalNotesRoom: ChatRoom | undefined =
     personalNotesRoomId && rooms[personalNotesRoomId]?.membership === 'join'
@@ -249,7 +261,20 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
               </div>
               <div className="mt-0.5 flex items-center justify-between gap-2">
                 <p className="truncate text-xs text-slate-500 dark:text-slate-400">
-                  {isOpeningPersonalNotes ? t.assistant.opening : personalPreview}
+                  {isOpeningPersonalNotes ? (
+                    t.assistant.opening
+                  ) : !isPersonalActive &&
+                    personalNotesRoom &&
+                    drafts[personalNotesRoom.roomId]?.trim() ? (
+                    <>
+                      <span className="font-semibold text-rose-600 dark:text-rose-400 mr-1">
+                        {t.sidebar.draftPrefix}
+                      </span>
+                      <span>{drafts[personalNotesRoom.roomId].trim()}</span>
+                    </>
+                  ) : (
+                    personalPreview
+                  )}
                 </p>
                 {(personalNotesRoom?.unreadCount || 0) > 0 && (
                   <span
@@ -330,6 +355,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                 key={room.roomId}
                 room={room}
                 isActive={room.roomId === activeRoomId}
+                draftText={drafts[room.roomId]}
                 onSelect={selectRoom}
               />
             ))}
@@ -372,15 +398,18 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
               </div>
             </button>
 
-            <button
-              type="button"
-              onClick={() => void signOut()}
-              title={t.auth.signOut}
-              aria-label={t.auth.signOut}
-              className="h-9 w-9 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors shrink-0"
-            >
-              <LogOut className="h-4 w-4" aria-hidden="true" />
-            </button>
+            <div className="flex items-center gap-1 shrink-0">
+              <PWAInstallButton variant="compact" />
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title={t.auth.signOut}
+                aria-label={t.auth.signOut}
+                className="h-9 w-9 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors shrink-0"
+              >
+                <LogOut className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CornerUpLeft, Paperclip, SendHorizontal, Users, X } from 'lucide-react';
+import { Check, CornerUpLeft, Paperclip, Pencil, SendHorizontal, Users, X } from 'lucide-react';
 import type {
   ChatRoom,
   MessageMentionTarget,
   MessageMentions,
   PendingAttachment,
 } from '../../types';
-import { useChat } from '../../store/chatStore';
+import { useChatActions, useComposerState, useSession } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { useTypingNotifier } from '../../hooks/useTypingNotifier';
+import { readRoomDraft, saveRoomDraft } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
 import { AttachmentTray } from './AttachmentTray';
 
@@ -61,7 +62,7 @@ function findActiveMention(text: string, cursorPos: number): ActiveMentionToken 
   };
 }
 
-export const Composer: React.FC<ComposerProps> = ({
+const ComposerBase: React.FC<ComposerProps> = ({
   room,
   isPersonalNotes = false,
   attachments,
@@ -70,9 +71,14 @@ export const Composer: React.FC<ComposerProps> = ({
   onClearAttachments,
   onPaste,
 }) => {
-  const { session, replyToMessage, setReplyToMessage, sendText, sendAttachments } = useChat();
+  const session = useSession();
+  const { replyToMessage, editingMessage } = useComposerState();
+  const { setReplyToMessage, setEditingMessage, sendText, editMessage, sendAttachments } =
+    useChatActions();
   const { t } = useI18n();
-  const [text, setText] = useState('');
+
+  const [text, setText] = useState(() => readRoomDraft(session?.userId, room.roomId));
+  const [compressImages, setCompressImages] = useState(true);
   const [activeMention, setActiveMention] = useState<ActiveMentionToken | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
 
@@ -82,15 +88,51 @@ export const Composer: React.FC<ComposerProps> = ({
   const selectedMentionsRef = useRef<Map<string, MessageMentionTarget>>(new Map());
   const isComposingRef = useRef(false);
   const lastCompositionEndRef = useRef(0);
+  const draftTimerRef = useRef<number | null>(null);
 
   const { notifyTyping, stopTyping } = useTypingNotifier(session, room.roomId);
 
-  // Reset mention tracking when switching rooms
+  // Restore per-room draft & reset mention tracking when switching rooms
   useEffect(() => {
     setActiveMention(null);
     setHighlightedIndex(0);
     selectedMentionsRef.current.clear();
-  }, [room.roomId]);
+    if (!editingMessage) {
+      setText(readRoomDraft(session?.userId, room.roomId));
+    }
+  }, [session?.userId, room.roomId, editingMessage]);
+
+  // Populate textarea when entering/leaving edit mode
+  useEffect(() => {
+    if (editingMessage) {
+      setText(editingMessage.body);
+      setActiveMention(null);
+      window.requestAnimationFrame(() => {
+        const el = textareaRef.current;
+        if (!el) return;
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      });
+    } else {
+      setText(readRoomDraft(session?.userId, room.roomId));
+    }
+  }, [editingMessage, session?.userId, room.roomId]);
+
+  // Persist non-editing draft with lightweight debounce
+  useEffect(() => {
+    if (editingMessage) return;
+    if (draftTimerRef.current) {
+      window.clearTimeout(draftTimerRef.current);
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      saveRoomDraft(session?.userId, room.roomId, text);
+    }, 180);
+    return () => {
+      if (draftTimerRef.current) {
+        window.clearTimeout(draftTimerRef.current);
+      }
+    };
+  }, [session?.userId, room.roomId, text, editingMessage]);
 
   // Auto-resize textarea cleanly up to 160px
   useEffect(() => {
@@ -162,7 +204,7 @@ export const Composer: React.FC<ComposerProps> = ({
     t.composer.mentionRoomDesc,
   ]);
 
-  const isMentionMenuOpen = Boolean(!isPersonalNotes && activeMention);
+  const isMentionMenuOpen = Boolean(!isPersonalNotes && !editingMessage && activeMention);
 
   useEffect(() => {
     setHighlightedIndex(0);
@@ -176,7 +218,7 @@ export const Composer: React.FC<ComposerProps> = ({
   }, [highlightedIndex, isMentionMenuOpen]);
 
   const syncMentionFromCursor = (value: string, cursorPos: number) => {
-    if (isPersonalNotes) {
+    if (isPersonalNotes || editingMessage) {
       setActiveMention(null);
       return;
     }
@@ -215,14 +257,12 @@ export const Composer: React.FC<ComposerProps> = ({
 
     const matchedTargets = new Map<string, MessageMentionTarget>();
 
-    // 1. Include explicitly selected mentions still present in the message
     for (const [userId, target] of selectedMentionsRef.current.entries()) {
       if (draftText.includes(`@${target.displayName}`)) {
         matchedTargets.set(userId, target);
       }
     }
 
-    // 2. Detect manually typed mentions matching joined room members
     const lowerDraft = draftText.toLowerCase();
     for (const member of Object.values(room.members)) {
       if (member.membership !== 'join' || member.userId === session?.userId) continue;
@@ -257,31 +297,44 @@ export const Composer: React.FC<ComposerProps> = ({
     };
   };
 
-  const canSend = text.trim().length > 0 || attachments.length > 0;
+  const canSend = editingMessage
+    ? text.trim().length > 0 && text.trim() !== editingMessage.body.trim()
+    : text.trim().length > 0 || attachments.length > 0;
 
   const handleSend = async () => {
     if (!canSend) return;
+
+    if (editingMessage) {
+      const targetId = editingMessage.id;
+      const updatedBody = text.trim();
+      setEditingMessage(null);
+      setText(readRoomDraft(session?.userId, room.roomId));
+      await editMessage(room.roomId, targetId, updatedBody);
+      return;
+    }
+
     const currentText = text;
     const currentAttachments = [...attachments];
     const replyId = replyToMessage?.id;
     const mentions = resolveDraftMentions(currentText);
 
     setText('');
+    saveRoomDraft(session?.userId, room.roomId, '');
     setActiveMention(null);
     selectedMentionsRef.current.clear();
     onClearAttachments();
     stopTyping();
 
     if (currentAttachments.length > 0) {
-      await sendAttachments(room.roomId, currentAttachments, currentText, replyId, mentions);
+      await sendAttachments(room.roomId, currentAttachments, currentText, replyId, mentions, {
+        compressImages,
+      });
     } else {
       await sendText(room.roomId, currentText, replyId, mentions);
     }
   };
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // macOS / Safari fires compositionend right before the confirming Return keydown,
-    // and some IMEs report keyCode === 229 or key === 'Process'.
     const native = event.nativeEvent as KeyboardEvent & { keyCode?: number };
     const isImeComposing =
       native.isComposing ||
@@ -331,6 +384,12 @@ export const Composer: React.FC<ComposerProps> = ({
       }
     }
 
+    if (event.key === 'Escape' && editingMessage) {
+      event.preventDefault();
+      setEditingMessage(null);
+      return;
+    }
+
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
       void handleSend();
@@ -342,8 +401,9 @@ export const Composer: React.FC<ComposerProps> = ({
       formatMatrixLocalpart(replyToMessage.senderId)
     : '';
 
-  const placeholderText =
-    attachments.length > 0
+  const placeholderText = editingMessage
+    ? t.composer.editingBanner
+    : attachments.length > 0
       ? t.composer.captionPlaceholder
       : isPersonalNotes
         ? t.assistant.composerPlaceholder
@@ -361,10 +421,7 @@ export const Composer: React.FC<ComposerProps> = ({
             aria-label={t.composer.mentionTrigger}
             className="absolute left-0 right-0 bottom-full mb-2 z-30 rounded-2xl bg-white/95 dark:bg-[#141B24]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/80 shadow-xl overflow-hidden"
           >
-            <div
-              ref={mentionListRef}
-              className="max-h-56 overflow-y-auto p-1.5 space-y-0.5"
-            >
+            <div ref={mentionListRef} className="max-h-56 overflow-y-auto p-1.5 space-y-0.5">
               {mentionCandidates.length > 0 ? (
                 mentionCandidates.map((item, idx) => {
                   const active = idx === highlightedIndex;
@@ -420,8 +477,31 @@ export const Composer: React.FC<ComposerProps> = ({
         )}
 
         <div className="rounded-2xl bg-white dark:bg-[#141B24] border border-slate-200/90 dark:border-slate-800 p-3 shadow-xs">
+          {/* Editing Context Strip */}
+          {editingMessage && (
+            <div className="mb-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 flex items-start justify-between gap-3">
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
+                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.composer.editingBanner}</span>
+                </div>
+                <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
+                  {editingMessage.body}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingMessage(null)}
+                aria-label={t.common.cancel}
+                className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {/* Reply Context Strip */}
-          {replyToMessage && (
+          {!editingMessage && replyToMessage && (
             <div className="mb-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 px-3 py-2 flex items-start justify-between gap-3">
               <div className="min-w-0 space-y-0.5">
                 <div className="flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">
@@ -446,32 +526,43 @@ export const Composer: React.FC<ComposerProps> = ({
           )}
 
           {/* Pre-send Media Staging Tray */}
-          <AttachmentTray attachments={attachments} onRemove={onRemoveAttachment} />
+          {!editingMessage && (
+            <AttachmentTray
+              attachments={attachments}
+              compressImages={compressImages}
+              onToggleCompressImages={() => setCompressImages((v) => !v)}
+              onRemove={onRemoveAttachment}
+            />
+          )}
 
           {/* Input Row */}
           <div className="flex items-end gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                  onAddFiles(e.target.files);
-                  e.target.value = '';
-                }
-              }}
-            />
+            {!editingMessage && (
+              <>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    if (e.target.files && e.target.files.length > 0) {
+                      onAddFiles(e.target.files);
+                      e.target.value = '';
+                    }
+                  }}
+                />
 
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              title={t.composer.attachFiles}
-              aria-label={t.composer.attachFiles}
-              className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors shrink-0"
-            >
-              <Paperclip className="h-4 w-4" aria-hidden="true" />
-            </button>
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title={t.composer.attachFiles}
+                  aria-label={t.composer.attachFiles}
+                  className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors shrink-0"
+                >
+                  <Paperclip className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </>
+            )}
 
             <textarea
               ref={textareaRef}
@@ -496,7 +587,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 if (!isComposingRef.current) {
                   syncMentionFromCursor(nextVal, cursor);
                 }
-                if (isPersonalNotes) return;
+                if (isPersonalNotes || editingMessage) return;
                 if (nextVal.trim()) {
                   notifyTyping();
                 } else {
@@ -525,7 +616,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 setActiveMention(null);
               }}
               onKeyDown={handleKeyDown}
-              onPaste={onPaste}
+              onPaste={editingMessage ? undefined : onPaste}
               placeholder={placeholderText}
               className="flex-1 resize-none bg-transparent py-2 px-1.5 text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
             />
@@ -536,8 +627,14 @@ export const Composer: React.FC<ComposerProps> = ({
               onClick={() => void handleSend()}
               className="h-10 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
-              <SendHorizontal className="h-4 w-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{t.composer.send}</span>
+              {editingMessage ? (
+                <Check className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <SendHorizontal className="h-4 w-4" aria-hidden="true" />
+              )}
+              <span className="hidden sm:inline">
+                {editingMessage ? t.composer.saveEdit : t.composer.send}
+              </span>
             </button>
           </div>
 
@@ -550,3 +647,5 @@ export const Composer: React.FC<ComposerProps> = ({
     </div>
   );
 };
+
+export const Composer = React.memo(ComposerBase);

@@ -5,10 +5,13 @@ import {
   BellOff,
   Camera,
   Check,
+  Download,
   Loader2,
   Lock,
   Pipette,
+  ShieldCheck,
   Trash2,
+  User,
   X,
 } from 'lucide-react';
 import { useChat } from '../../store/chatStore';
@@ -17,18 +20,26 @@ import { formatMatrixLocalpart } from '../../api/matrix';
 import { interpolate, useI18n } from '../../i18n';
 import { ACCENT_PRESETS } from '../../utils/accentPalette';
 import { detectDesktopPlatform } from '../../utils/notifications';
+import { usePWAInstall } from '../../hooks/usePWAInstall';
 import { Avatar } from '../common/Avatar';
 import { LocaleToggle } from '../common/LocaleToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { PWAInstallButton } from '../common/PWAInstallButton';
+import { SecurityDevicesPanel } from './SecurityDevicesPanel';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024; // 10 MB
 
 interface ProfileSettingsModalProps {
   open: boolean;
+  initialTab?: 'general' | 'security';
   onClose: () => void;
 }
 
-export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open, onClose }) => {
+export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
+  open,
+  initialTab = 'general',
+  onClose,
+}) => {
   const {
     session,
     updateMyProfile,
@@ -41,9 +52,11 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
   } = useChat();
   const { accent, setAccentPreset, setCustomAccentHex, fontSize, setFontSize } = useTheme();
   const { t } = useI18n();
+  const { isInstalled, isInstallable, isIOS } = usePWAInstall();
   const desktopPlatform = useMemo(() => detectDesktopPlatform(), []);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [activeTab, setActiveTab] = useState<'general' | 'security'>(initialTab);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
@@ -54,6 +67,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
 
   useEffect(() => {
     if (!open || !session) return;
+    setActiveTab(initialTab);
     setSelectedFile(null);
     setRemoveAvatar(false);
     setUploadProgress(null);
@@ -62,7 +76,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
-  }, [open, session]);
+  }, [open, session, initialTab]);
 
   useEffect(() => {
     return () => {
@@ -194,31 +208,65 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
         className="w-full max-w-3xl max-h-[90dvh] rounded-2xl bg-white dark:bg-[#131922] border border-slate-200 dark:border-slate-800 shadow-xl flex flex-col overflow-hidden my-auto"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-slate-200/80 dark:border-slate-800 flex items-start justify-between gap-3 shrink-0">
-          <div className="space-y-0.5 min-w-0">
-            <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
-              {t.profile.title}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-              {t.profile.subtitle}
-            </p>
+        {/* Header + Tabs */}
+        <div className="px-6 pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800 space-y-3 shrink-0">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
+                {t.profile.title}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                {t.profile.subtitle}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onClose}
+              aria-label={t.common.close}
+              className="h-8 w-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onClose}
-            aria-label={t.common.close}
-            className="h-8 w-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/80">
+            <button
+              type="button"
+              onClick={() => setActiveTab('general')}
+              className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'general'
+                  ? 'bg-white dark:bg-[#19222E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <User className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.profile.tabGeneral}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('security')}
+              className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                activeTab === 'security'
+                  ? 'bg-white dark:bg-[#19222E] text-slate-900 dark:text-slate-100 shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
+              }`}
+            >
+              <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{t.profile.tabSecurity}</span>
+            </button>
+          </div>
         </div>
 
+        {activeTab === 'security' ? (
+          <div className="flex-1 overflow-y-auto p-6">
+            <SecurityDevicesPanel />
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           {/* Two-column body: Left = Basic Info, Right = Preferences */}
           <div className="flex-1 overflow-y-auto p-6">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+            <div className="grid grid-cols-1 md:grid-cols-[1.15fr_1fr] gap-6 items-start">
               {/* Left Column: Basic Profile Info & Account Identity */}
               <div className="space-y-5">
                 <div className="space-y-0.5">
@@ -584,6 +632,34 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
                     </div>
                   )}
                 </div>
+
+                {/* Desktop App / PWA Install */}
+                <div className="space-y-2 pt-2.5 border-t border-slate-200/70 dark:border-slate-800/80">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0 flex items-start gap-2">
+                      <div className="mt-0.5 h-7 w-7 rounded-lg bg-teal-600/12 dark:bg-teal-400/15 text-teal-700 dark:text-teal-300 flex items-center justify-center shrink-0">
+                        <Download className="h-3.5 w-3.5" aria-hidden="true" />
+                      </div>
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-xs font-medium text-slate-800 dark:text-slate-200">
+                          {t.pwa.sectionTitle}
+                        </div>
+                        <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
+                          {isInstalled
+                            ? t.pwa.installedStatus
+                            : isInstallable || isIOS
+                              ? t.pwa.sectionDesc
+                              : t.pwa.browserHint}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                  {(isInstallable || isIOS) && !isInstalled && (
+                    <div className="flex justify-end">
+                      <PWAInstallButton variant="full" />
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -618,6 +694,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({ open
             </button>
           </div>
         </form>
+        )}
       </div>
     </div>
   );

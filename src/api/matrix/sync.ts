@@ -122,6 +122,11 @@ export function timelineEventToChatMessage(
   }
 
   const content = effectiveEvent.content as unknown as MatrixMessageContent;
+  // m.replace edits are applied in-place to their target message rather than rendered as separate rows
+  if (content['m.relates_to']?.rel_type === 'm.replace' && content['m.relates_to']?.event_id) {
+    return null;
+  }
+
   const replyToEventId = content['m.relates_to']?.['m.in_reply_to']?.event_id;
   const rawBody = typeof content.body === 'string' ? content.body : '';
   const body = stripReplyFallback(rawBody, Boolean(replyToEventId));
@@ -281,16 +286,198 @@ function resolveRoomDisplayName(
   return '';
 }
 
+export interface TimelineEditPatch {
+  targetEventId: string;
+  body: string;
+  editedAt: number;
+  senderId: string;
+}
+
+export interface TimelineReactionPatch {
+  eventId: string;
+  targetEventId: string;
+  key: string;
+  senderId: string;
+}
+
+export function extractTimelineRelations(
+  ev: MatrixTimelineEvent,
+  decryptedEvents?: DecryptedEventLookup,
+): { edit?: TimelineEditPatch; reaction?: TimelineReactionPatch } {
+  if (ev.unsigned?.redacted_because) return {};
+
+  let effectiveEvent = ev;
+  if (ev.type === 'm.room.encrypted') {
+    const decrypted = decryptedEvents?.get(ev.event_id);
+    if (!decrypted || !decrypted.ok) return {};
+    effectiveEvent = decrypted.decryptedEvent;
+  }
+
+  if (effectiveEvent.type === 'm.room.message') {
+    const content = effectiveEvent.content as unknown as MatrixMessageContent;
+    const rel = content['m.relates_to'];
+    if (rel?.rel_type === 'm.replace' && typeof rel.event_id === 'string') {
+      const newContent = content['m.new_content'];
+      const rawNewBody =
+        typeof newContent?.body === 'string'
+          ? newContent.body
+          : typeof content.body === 'string'
+            ? content.body.replace(/^\s*\*\s?/, '')
+            : '';
+      return {
+        edit: {
+          targetEventId: rel.event_id,
+          body: rawNewBody,
+          editedAt: ev.origin_server_ts || effectiveEvent.origin_server_ts || Date.now(),
+          senderId: ev.sender,
+        },
+      };
+    }
+  }
+
+  if (effectiveEvent.type === 'm.reaction') {
+    const rel = (effectiveEvent.content?.['m.relates_to'] || {}) as {
+      rel_type?: string;
+      event_id?: string;
+      key?: string;
+    };
+    if (
+      rel.rel_type === 'm.annotation' &&
+      typeof rel.event_id === 'string' &&
+      typeof rel.key === 'string' &&
+      rel.key.trim()
+    ) {
+      return {
+        reaction: {
+          eventId: ev.event_id,
+          targetEventId: rel.event_id,
+          key: rel.key,
+          senderId: ev.sender,
+        },
+      };
+    }
+  }
+
+  return {};
+}
+
+export function applyRelationsAndRedactions(
+  messages: ChatMessage[],
+  edits: TimelineEditPatch[],
+  reactions: TimelineReactionPatch[],
+  redactedEventIds: Set<string>,
+): ChatMessage[] {
+  let result = messages;
+  const ensureMutable = () => {
+    if (result === messages) {
+      result = [...messages];
+    }
+    return result;
+  };
+
+  if (redactedEventIds.size > 0) {
+    for (let i = 0; i < result.length; i++) {
+      const msg = result[i];
+      if (redactedEventIds.has(msg.id) && msg.type !== 'redacted') {
+        ensureMutable()[i] = {
+          ...msg,
+          type: 'redacted',
+          body: '',
+          mxcUrl: undefined,
+          encryptedFile: undefined,
+          mediaInfo: undefined,
+          reactions: undefined,
+        };
+        continue;
+      }
+      // Also check if any redacted event was a reaction on this message
+      if (msg.reactions) {
+        let reactionChanged = false;
+        const nextReactions: NonNullable<ChatMessage['reactions']> = {};
+        for (const [key, group] of Object.entries(msg.reactions)) {
+          const nextEventIds: Record<string, string> = {};
+          const nextUsers: string[] = [];
+          for (const uid of group.users) {
+            const evId = group.eventIds[uid];
+            if (evId && redactedEventIds.has(evId)) {
+              reactionChanged = true;
+            } else {
+              nextUsers.push(uid);
+              if (evId) nextEventIds[uid] = evId;
+            }
+          }
+          if (nextUsers.length > 0) {
+            nextReactions[key] = { key, users: nextUsers, eventIds: nextEventIds };
+          }
+        }
+        if (reactionChanged) {
+          ensureMutable()[i] = {
+            ...msg,
+            reactions: Object.keys(nextReactions).length > 0 ? nextReactions : undefined,
+          };
+        }
+      }
+    }
+  }
+
+  if (edits.length > 0) {
+    for (const patch of edits) {
+      const idx = result.findIndex((m) => m.id === patch.targetEventId);
+      if (idx === -1) continue;
+      const target = result[idx];
+      if (target.senderId !== patch.senderId || target.type === 'redacted') continue;
+      if (target.editedAt && target.editedAt > patch.editedAt) continue;
+      if (target.body === patch.body && target.isEdited) continue;
+      ensureMutable()[idx] = {
+        ...target,
+        body: patch.body,
+        isEdited: true,
+        editedAt: patch.editedAt,
+      };
+    }
+  }
+
+  if (reactions.length > 0) {
+    for (const r of reactions) {
+      if (redactedEventIds.has(r.eventId)) continue;
+      const idx = result.findIndex((m) => m.id === r.targetEventId);
+      if (idx === -1) continue;
+      const target = result[idx];
+      if (target.type === 'redacted') continue;
+      const prevReactions = target.reactions || {};
+      const prevGroup = prevReactions[r.key];
+      if (prevGroup && prevGroup.eventIds[r.senderId] === r.eventId) continue;
+
+      const nextUsers = prevGroup?.users.includes(r.senderId)
+        ? prevGroup.users
+        : [...(prevGroup?.users || []), r.senderId];
+      const nextEventIds = { ...(prevGroup?.eventIds || {}), [r.senderId]: r.eventId };
+
+      ensureMutable()[idx] = {
+        ...target,
+        reactions: {
+          ...prevReactions,
+          [r.key]: {
+            key: r.key,
+            users: nextUsers,
+            eventIds: nextEventIds,
+          },
+        },
+      };
+    }
+  }
+
+  return result;
+}
+
 function mergeTimelineMessages(
   existing: ChatMessage[],
   incoming: ChatMessage[],
+  edits: TimelineEditPatch[],
+  reactions: TimelineReactionPatch[],
   redactedEventIds: Set<string>,
 ): ChatMessage[] {
-  const next = existing.map((msg) =>
-    redactedEventIds.has(msg.id)
-      ? { ...msg, type: 'redacted' as const, body: '', mxcUrl: undefined }
-      : msg,
-  );
+  const next = [...existing];
 
   for (const item of incoming) {
     // Reconcile optimistic message by transaction_id or event_id
@@ -304,14 +491,20 @@ function mergeTimelineMessages(
       if (prev.localPreviewUrl) {
         URL.revokeObjectURL(prev.localPreviewUrl);
       }
-      next[matchIndex] = { ...item, status: 'sent' };
+      next[matchIndex] = {
+        ...item,
+        isEdited: item.isEdited ?? prev.isEdited,
+        editedAt: item.editedAt ?? prev.editedAt,
+        reactions: item.reactions ?? prev.reactions,
+        status: 'sent',
+      };
     } else {
       next.push(item);
     }
   }
 
   next.sort((a, b) => a.timestamp - b.timestamp);
-  return next;
+  return applyRelationsAndRedactions(next, edits, reactions, redactedEventIds);
 }
 
 export function extractDirectRoomIds(sync: MatrixSyncResponse): Set<string> | null {
@@ -426,17 +619,25 @@ export function mergeSyncIntoRooms(
         applyStateEvent(room, ev, deviceKeyStatus);
       }
 
-      // Apply timeline events (both state and messages)
+      // Apply timeline events (state, messages, edits, reactions, redactions)
       const incomingMessages: ChatMessage[] = [];
+      const incomingEdits: TimelineEditPatch[] = [];
+      const incomingReactions: TimelineReactionPatch[] = [];
       const redactedIds = new Set<string>();
       for (const ev of timelineEvents) {
         if (ev.state_key !== undefined) {
           applyStateEvent(room, ev as unknown as MatrixStateEvent, deviceKeyStatus);
         }
         if (ev.type === 'm.room.redaction') {
-          const targetId = (ev as unknown as { redacts?: string }).redacts;
+          const targetId =
+            (ev as unknown as { redacts?: string }).redacts ||
+            (typeof ev.content?.redacts === 'string' ? ev.content.redacts : undefined);
           if (targetId) redactedIds.add(targetId);
         }
+        const rels = extractTimelineRelations(ev, decryptedEvents);
+        if (rels.edit) incomingEdits.push(rels.edit);
+        if (rels.reaction) incomingReactions.push(rels.reaction);
+
         const msg = timelineEventToChatMessage(roomId, ev, decryptedEvents);
         if (msg) {
           incomingMessages.push(msg);
@@ -457,8 +658,19 @@ export function mergeSyncIntoRooms(
         }
       }
 
-      if (incomingMessages.length > 0 || redactedIds.size > 0) {
-        room.messages = mergeTimelineMessages(room.messages, incomingMessages, redactedIds);
+      if (
+        incomingMessages.length > 0 ||
+        incomingEdits.length > 0 ||
+        incomingReactions.length > 0 ||
+        redactedIds.size > 0
+      ) {
+        room.messages = mergeTimelineMessages(
+          room.messages,
+          incomingMessages,
+          incomingEdits,
+          incomingReactions,
+          redactedIds,
+        );
       }
 
       if (joined.timeline?.prev_batch && !room.prevBatch) {
@@ -656,9 +868,18 @@ export class MatrixSyncLoop {
   private backoffMs = 1500;
   private retryTimer: number | null = null;
 
-  constructor(session: MatrixSession, callbacks: SyncLoopCallbacks) {
+  constructor(session: MatrixSession, callbacks: SyncLoopCallbacks, initialSince?: string) {
     this.session = session;
     this.callbacks = callbacks;
+    this.since = initialSince;
+  }
+
+  getSince(): string | undefined {
+    return this.since;
+  }
+
+  setSince(nextSince?: string): void {
+    this.since = nextSince;
   }
 
   start(): void {
@@ -714,6 +935,11 @@ export class MatrixSyncLoop {
           this.stop();
           this.callbacks.onAuthExpired();
           return;
+        }
+        // If a cached `since` token is rejected by the homeserver, reset to a fresh initial sync
+        if (this.since && err instanceof MatrixApiError && err.status === 400) {
+          this.since = undefined;
+          continue;
         }
 
         const msg = err instanceof Error ? err.message : 'Sync connection failed';

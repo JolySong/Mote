@@ -1,5 +1,6 @@
 import {
   Attachment,
+  BackupDecryptionKey,
   CollectStrategy,
   DecryptionSettings,
   DeviceId,
@@ -10,25 +11,37 @@ import {
   KeysClaimRequest,
   KeysQueryRequest,
   KeysUploadRequest,
+  LocalTrust,
   OlmMachine,
   RequestType,
   RoomId,
   RoomKeyInfo,
   RoomMessageRequest,
+  Sas,
   SignatureUploadRequest,
   ToDeviceRequest,
   TrustRequirement,
   UserId,
+  VerificationMethod,
+  VerificationRequest,
   initAsync,
 } from '@matrix-org/matrix-sdk-crypto-wasm';
 import type {
+  KeyBackupInfo,
   MatrixEncryptedFile,
   MatrixMessageContent,
   MatrixSession,
   MatrixSyncResponse,
   MatrixTimelineEvent,
+  SasVerificationState,
 } from '../../types';
-import { rawMatrixRequest } from './client';
+import {
+  createRoomKeysVersion,
+  fetchBackedUpRoomKeys,
+  fetchRoomKeysVersion,
+  rawMatrixRequest,
+} from './client';
+import { withCryptoStoreLock } from '../../utils/tabCoordinator';
 
 let wasmInitPromise: Promise<void> | null = null;
 
@@ -69,13 +82,25 @@ type OutgoingRequestItem =
   | RoomMessageRequest
   | KeysBackupRequest;
 
+export interface OwnCryptoDeviceRecord {
+  deviceId: string;
+  displayName?: string;
+  ed25519Key?: string;
+  isVerified: boolean;
+  isLocallyTrusted: boolean;
+  isCrossSigningTrusted: boolean;
+  isBlacklisted: boolean;
+}
+
 export class MatrixCryptoManager {
   private readonly session: MatrixSession;
   private readonly machine: OlmMachine;
+  private readonly storeName: string;
   private closed = false;
   private outgoingChain: Promise<void> = Promise.resolve();
   private claimChain: Promise<void> = Promise.resolve();
   private readonly roomLocks = new Map<string, Promise<void>>();
+  private readonly onVerificationChanged?: () => void;
 
   readonly ed25519Key: string;
   readonly curve25519Key: string;
@@ -83,18 +108,23 @@ export class MatrixCryptoManager {
   private constructor(
     session: MatrixSession,
     machine: OlmMachine,
+    storeName: string,
     ed25519Key: string,
     curve25519Key: string,
+    onVerificationChanged?: () => void,
   ) {
     this.session = session;
     this.machine = machine;
+    this.storeName = storeName;
     this.ed25519Key = ed25519Key;
     this.curve25519Key = curve25519Key;
+    this.onVerificationChanged = onVerificationChanged;
   }
 
   static async create(
     session: MatrixSession,
     onRoomKeysUpdated?: (roomIds: string[]) => void,
+    onVerificationChanged?: () => void,
   ): Promise<MatrixCryptoManager> {
     await ensureCryptoWasmInitialized();
 
@@ -109,7 +139,14 @@ export class MatrixCryptoManager {
     const ed25519Key = identity.ed25519.toBase64();
     const curve25519Key = identity.curve25519.toBase64();
 
-    const manager = new MatrixCryptoManager(session, machine, ed25519Key, curve25519Key);
+    const manager = new MatrixCryptoManager(
+      session,
+      machine,
+      storeName,
+      ed25519Key,
+      curve25519Key,
+      onVerificationChanged,
+    );
 
     // Enable automatic key requests for missing room keys if another own device is online
     machine.roomKeyRequestsEnabled = true;
@@ -134,6 +171,17 @@ export class MatrixCryptoManager {
           onRoomKeysUpdated(roomIds);
         }
       });
+    }
+
+    // Resume local key backup automatically if previously saved in IndexedDB crypto store
+    try {
+      const savedBackup = await machine.getBackupKeys();
+      if (savedBackup.decryptionKey && savedBackup.backupVersion) {
+        const pubKey = savedBackup.decryptionKey.megolmV1PublicKey.publicKeyBase64;
+        await machine.enableBackupV1(pubKey, savedBackup.backupVersion);
+      }
+    } catch {
+      // Ignore if no backup is configured yet
     }
 
     // Track our own user devices and immediately upload device + one-time keys
@@ -178,49 +226,63 @@ export class MatrixCryptoManager {
 
   /**
    * Feeds /sync to_device events, device_lists, and one-time key counts into OlmMachine.
-   * Must run BEFORE decrypting timeline events from the same /sync payload so newly
-   * delivered Megolm room keys are immediately available.
+   * Serialized across tabs via Web Locks so multi-tab sessions don't fight over IndexedDB.
    */
   async receiveSyncChanges(sync: MatrixSyncResponse): Promise<void> {
     if (this.closed) return;
 
-    const toDeviceJson = JSON.stringify(sync.to_device?.events || []);
-    const changedUsers = (sync.device_lists?.changed || [])
-      .filter((id) => typeof id === 'string' && id.startsWith('@'))
-      .map((id) => new UserId(id));
-    const leftUsers = (sync.device_lists?.left || [])
-      .filter((id) => typeof id === 'string' && id.startsWith('@'))
-      .map((id) => new UserId(id));
-    const deviceLists = new DeviceLists(changedUsers, leftUsers);
+    await withCryptoStoreLock(this.storeName, async () => {
+      if (this.closed) return;
 
-    const otkCounts = new Map<string, number>();
-    if (sync.device_one_time_keys_count) {
-      for (const [algo, count] of Object.entries(sync.device_one_time_keys_count)) {
-        if (typeof count === 'number') {
-          otkCounts.set(algo, count);
+      const toDeviceEvents = sync.to_device?.events || [];
+      const toDeviceJson = JSON.stringify(toDeviceEvents);
+      const changedUsers = (sync.device_lists?.changed || [])
+        .filter((id) => typeof id === 'string' && id.startsWith('@'))
+        .map((id) => new UserId(id));
+      const leftUsers = (sync.device_lists?.left || [])
+        .filter((id) => typeof id === 'string' && id.startsWith('@'))
+        .map((id) => new UserId(id));
+      const deviceLists = new DeviceLists(changedUsers, leftUsers);
+
+      const otkCounts = new Map<string, number>();
+      if (sync.device_one_time_keys_count) {
+        for (const [algo, count] of Object.entries(sync.device_one_time_keys_count)) {
+          if (typeof count === 'number') {
+            otkCounts.set(algo, count);
+          }
         }
       }
-    }
 
-    const unusedFallbackKeys = Array.isArray(sync.device_unused_fallback_key_types)
-      ? new Set<string>(sync.device_unused_fallback_key_types)
-      : undefined;
+      const unusedFallbackKeys = Array.isArray(sync.device_unused_fallback_key_types)
+        ? new Set<string>(sync.device_unused_fallback_key_types)
+        : undefined;
 
-    const decryptionSettings = new DecryptionSettings(TrustRequirement.Untrusted);
+      const decryptionSettings = new DecryptionSettings(TrustRequirement.Untrusted);
 
-    await this.machine.receiveSyncChanges(
-      toDeviceJson,
-      deviceLists,
-      otkCounts,
-      unusedFallbackKeys,
-      decryptionSettings,
-    );
+      await this.machine.receiveSyncChanges(
+        toDeviceJson,
+        deviceLists,
+        otkCounts,
+        unusedFallbackKeys,
+        decryptionSettings,
+      );
 
-    if (this.closed) return;
+      if (this.closed) return;
 
-    // Claim any missing Olm sessions needed to answer key requests, then flush outgoing requests
-    await this.claimMissingSessions([]);
-    await this.flushOutgoingRequests();
+      const hasVerificationEvent = toDeviceEvents.some((ev) => {
+        const type = typeof ev.type === 'string' ? ev.type : '';
+        return type.startsWith('m.key.verification.');
+      });
+      if (hasVerificationEvent) {
+        this.onVerificationChanged?.();
+      }
+
+      // Claim any missing Olm sessions needed to answer key requests, then flush outgoing requests
+      await this.claimMissingSessions([]);
+      await this.flushOutgoingRequests();
+      // Opportunistically upload newly created room keys to backup if enabled
+      await this.syncPendingBackupKeys().catch(() => {});
+    });
   }
 
   async updateTrackedUsers(userIds: string[]): Promise<void> {
@@ -230,7 +292,6 @@ export class MatrixCryptoManager {
     );
     if (validIds.length === 0) return;
 
-    // Fresh UserId instances are required because WASM consumes the array elements
     const wasmUserIds = validIds.map((id) => new UserId(id));
     await this.machine.updateTrackedUsers(wasmUserIds);
     await this.flushOutgoingRequests();
@@ -357,14 +418,14 @@ export class MatrixCryptoManager {
   }
 
   /**
-   * Ensures device lists are synced, Olm sessions are claimed, Megolm room keys
-   * are shared with every joined member device, and returns the encrypted
-   * `m.room.encrypted` event content ready for PUT /send/m.room.encrypted/{txnId}.
+   * Encrypts any Matrix room event type (e.g., `m.room.message`, `m.reaction`)
+   * with Megolm after ensuring member device lists and Olm sessions are ready.
    */
-  async encryptRoomMessage(
+  async encryptRoomEvent(
     roomId: string,
     memberUserIds: string[],
-    content: MatrixMessageContent,
+    eventType: string,
+    content: Record<string, unknown>,
   ): Promise<Record<string, unknown>> {
     if (this.closed) {
       throw new Error('Crypto engine is closed');
@@ -374,46 +435,56 @@ export class MatrixCryptoManager {
       new Set([this.session.userId, ...memberUserIds].filter((id) => id && id.startsWith('@'))),
     );
 
-    return this.runWithRoomLock(roomId, async () => {
-      if (this.closed) {
-        throw new Error('Crypto engine is closed');
-      }
+    return this.runWithRoomLock(roomId, async () =>
+      withCryptoStoreLock(this.storeName, async () => {
+        if (this.closed) {
+          throw new Error('Crypto engine is closed');
+        }
 
-      // 1. Track all room members and fetch any unknown device lists via /keys/query
-      await this.updateTrackedUsers(recipients);
+        await this.updateTrackedUsers(recipients);
+        await this.claimMissingSessions(recipients);
 
-      // 2. Claim one-time keys to establish 1:1 Olm sessions for any unestablished peer devices
-      await this.claimMissingSessions(recipients);
+        const settings = new EncryptionSettings();
+        settings.sharingStrategy = CollectStrategy.allDevices();
 
-      // 3. Share the Megolm outbound group session with all member devices
-      const settings = new EncryptionSettings();
-      settings.sharingStrategy = CollectStrategy.allDevices();
+        const shareRequests = await this.machine.shareRoomKey(
+          new RoomId(roomId),
+          recipients.map((id) => new UserId(id)),
+          settings,
+        );
 
-      const shareRequests = await this.machine.shareRoomKey(
-        new RoomId(roomId),
-        recipients.map((id) => new UserId(id)),
-        settings,
-      );
+        for (const req of shareRequests) {
+          if (this.closed) throw new Error('Crypto engine is closed');
+          await this.executeOutgoingRequest(req);
+        }
 
-      for (const req of shareRequests) {
-        if (this.closed) throw new Error('Crypto engine is closed');
-        await this.executeOutgoingRequest(req);
-      }
+        const encryptedJson = await this.machine.encryptRoomEvent(
+          new RoomId(roomId),
+          eventType,
+          JSON.stringify(content),
+        );
 
-      // 4. Encrypt the plaintext room event with Megolm
-      const encryptedJson = await this.machine.encryptRoomEvent(
-        new RoomId(roomId),
-        'm.room.message',
-        JSON.stringify(content),
-      );
+        // Opportunistically back up new outbound session key
+        void this.syncPendingBackupKeys().catch(() => {});
 
-      return JSON.parse(encryptedJson) as Record<string, unknown>;
-    });
+        return JSON.parse(encryptedJson) as Record<string, unknown>;
+      }),
+    );
   }
 
-  /**
-   * Attempts to decrypt an incoming or historical `m.room.encrypted` timeline event.
-   */
+  async encryptRoomMessage(
+    roomId: string,
+    memberUserIds: string[],
+    content: MatrixMessageContent,
+  ): Promise<Record<string, unknown>> {
+    return this.encryptRoomEvent(
+      roomId,
+      memberUserIds,
+      'm.room.message',
+      content as unknown as Record<string, unknown>,
+    );
+  }
+
   async decryptRoomEvent(
     roomId: string,
     rawEvent: MatrixTimelineEvent,
@@ -430,7 +501,6 @@ export class MatrixCryptoManager {
         settings,
       );
       const parsed = JSON.parse(decrypted.event) as MatrixTimelineEvent;
-      // Preserve event metadata from the outer wrapper if absent in inner payload
       const normalized: MatrixTimelineEvent = {
         ...parsed,
         event_id: parsed.event_id || rawEvent.event_id,
@@ -449,12 +519,340 @@ export class MatrixCryptoManager {
       return { ok: false, error: message };
     }
   }
+
+  // ===================== Key Backup & Recovery Key =====================
+
+  async getKeyBackupStatus(): Promise<KeyBackupInfo> {
+    if (this.closed) {
+      return { hasServerBackup: false, localBackupEnabled: false };
+    }
+    const [serverVersion, localKeys] = await Promise.all([
+      fetchRoomKeysVersion(this.session).catch(() => null),
+      this.machine.getBackupKeys().catch(() => null),
+    ]);
+    const localEnabled = Boolean(
+      localKeys?.decryptionKey &&
+        localKeys?.backupVersion &&
+        (!serverVersion || localKeys.backupVersion === serverVersion.version),
+    );
+    return {
+      hasServerBackup: Boolean(serverVersion),
+      version: serverVersion?.version,
+      count: serverVersion?.count,
+      algorithm: serverVersion?.algorithm,
+      localBackupEnabled: localEnabled,
+    };
+  }
+
+  /**
+   * Creates a new Megolm v1 key backup on the homeserver, enables auto-backup locally,
+   * uploads all existing room keys, and returns the Base64 Recovery Key for the user to save.
+   */
+  async createServerKeyBackup(): Promise<{ version: string; recoveryKey: string; backedUpCount: number }> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    const key = BackupDecryptionKey.createRandomKey();
+    const recoveryKey = key.toBase64();
+    const publicKeyBase64 = key.megolmV1PublicKey.publicKeyBase64;
+
+    const { version } = await createRoomKeysVersion(this.session, publicKeyBase64);
+    await this.machine.saveBackupDecryptionKey(key, version);
+    await this.machine.enableBackupV1(publicKeyBase64, version);
+
+    const backedUpCount = await this.syncPendingBackupKeys();
+    return { version, recoveryKey, backedUpCount };
+  }
+
+  async syncPendingBackupKeys(): Promise<number> {
+    if (this.closed) return 0;
+    let uploadedBatches = 0;
+    for (let i = 0; i < 20; i++) {
+      const req = await this.machine.backupRoomKeys();
+      if (!req || this.closed) break;
+      await this.executeOutgoingRequest(req);
+      uploadedBatches += 1;
+    }
+    return uploadedBatches;
+  }
+
+  /**
+   * Restores Megolm room keys from the homeserver key backup using the user's Recovery Key
+   * (accepts raw Base64 recovery key or whitespace-grouped Base64).
+   */
+  async restoreServerKeyBackup(recoveryKeyInput: string): Promise<{
+    importedCount: number;
+    totalCount: number;
+    version: string;
+  }> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    const cleanedKey = recoveryKeyInput.replace(/\s+/g, '');
+    if (!cleanedKey) throw new Error('Recovery key is required');
+
+    const serverVersion = await fetchRoomKeysVersion(this.session);
+    if (!serverVersion) {
+      throw new Error('No key backup found on homeserver');
+    }
+
+    const decryptionKey = BackupDecryptionKey.fromBase64(cleanedKey);
+    const derivedPubKey = decryptionKey.megolmV1PublicKey.publicKeyBase64;
+    if (serverVersion.auth_data?.public_key && serverVersion.auth_data.public_key !== derivedPubKey) {
+      throw new Error('Recovery key does not match the server backup version');
+    }
+
+    const backupPayload = await fetchBackedUpRoomKeys(this.session, serverVersion.version);
+    const roomsMap = new Map<RoomId, Map<string, unknown>>();
+    let totalCount = 0;
+
+    for (const [roomIdStr, roomData] of Object.entries(backupPayload.rooms || {})) {
+      const sessionMap = new Map<string, unknown>();
+      for (const [sessionId, sessionEntry] of Object.entries(roomData.sessions || {})) {
+        totalCount += 1;
+        try {
+          const decryptedJson = decryptionKey.decryptV1(
+            sessionEntry.session_data.ephemeral,
+            sessionEntry.session_data.mac,
+            sessionEntry.session_data.ciphertext,
+          );
+          const sessionObj = JSON.parse(decryptedJson) as Record<string, unknown>;
+          sessionMap.set(sessionId, {
+            ...sessionObj,
+            first_message_index: sessionEntry.first_message_index,
+            forwarded_count: sessionEntry.forwarded_count,
+            is_verified: sessionEntry.is_verified,
+          });
+        } catch {
+          // Skip corrupt or mismatched session entry
+        }
+      }
+      if (sessionMap.size > 0) {
+        roomsMap.set(new RoomId(roomIdStr), sessionMap);
+      }
+    }
+
+    let importedCount = 0;
+    if (roomsMap.size > 0) {
+      const importResult = await this.machine.importBackedUpRoomKeys(
+        roomsMap,
+        () => {},
+        serverVersion.version,
+      );
+      importedCount = Number(importResult.importedCount);
+    }
+
+    // Save the verified recovery key locally and enable continuous backup
+    await this.machine.saveBackupDecryptionKey(decryptionKey, serverVersion.version);
+    await this.machine.enableBackupV1(derivedPubKey, serverVersion.version);
+
+    return {
+      importedCount,
+      totalCount,
+      version: serverVersion.version,
+    };
+  }
+
+  async exportLocalRoomKeysJson(): Promise<string> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    return this.machine.exportRoomKeys(() => true);
+  }
+
+  async importLocalRoomKeysJson(jsonText: string): Promise<{ importedCount: number; totalCount: number }> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    const result = await this.machine.importExportedRoomKeys(jsonText, () => {});
+    return {
+      importedCount: Number(result.importedCount),
+      totalCount: Number(result.totalCount),
+    };
+  }
+
+  // ===================== Device Management & SAS Verification =====================
+
+  async getOwnCryptoDevices(): Promise<OwnCryptoDeviceRecord[]> {
+    if (this.closed) return [];
+    await this.updateTrackedUsers([this.session.userId]);
+    const userDevices = await this.machine.getUserDevices(new UserId(this.session.userId), 5);
+    const list = userDevices.devices();
+    return list.map((dev) => ({
+      deviceId: dev.deviceId.toString(),
+      displayName: dev.displayName,
+      ed25519Key: dev.ed25519Key?.toBase64(),
+      isVerified: dev.isVerified(),
+      isLocallyTrusted: dev.isLocallyTrusted(),
+      isCrossSigningTrusted: dev.isCrossSigningTrusted(),
+      isBlacklisted: dev.isBlacklisted(),
+    }));
+  }
+
+  async setDeviceLocalTrust(deviceId: string, verified: boolean): Promise<void> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    const device = await this.machine.getDevice(
+      new UserId(this.session.userId),
+      new DeviceId(deviceId),
+      5,
+    );
+    if (!device) {
+      throw new Error('Device encryption keys not found yet');
+    }
+    await device.setLocalTrust(verified ? LocalTrust.Verified : LocalTrust.Unset);
+  }
+
+  async startDeviceSasVerification(targetDeviceId: string): Promise<SasVerificationState> {
+    if (this.closed) throw new Error('Crypto engine is closed');
+    await this.updateTrackedUsers([this.session.userId]);
+    const device = await this.machine.getDevice(
+      new UserId(this.session.userId),
+      new DeviceId(targetDeviceId),
+      5,
+    );
+    if (!device) {
+      throw new Error('Target device keys not found');
+    }
+    const [request, outgoingReq] = device.requestVerification([VerificationMethod.SasV1]);
+    request.registerChangesCallback(async () => {
+      this.onVerificationChanged?.();
+    });
+    await this.executeOutgoingRequest(outgoingReq);
+    this.onVerificationChanged?.();
+    return this.mapVerificationRequestToState(request);
+  }
+
+  getActiveSasVerifications(): SasVerificationState[] {
+    if (this.closed) return [];
+    const requests = this.machine.getVerificationRequests(new UserId(this.session.userId));
+    return requests
+      .filter((req) => !req.isPassive())
+      .map((req) => this.mapVerificationRequestToState(req));
+  }
+
+  async acceptSasVerification(flowId: string): Promise<void> {
+    if (this.closed) return;
+    const req = this.machine.getVerificationRequest(new UserId(this.session.userId), flowId);
+    if (!req) return;
+    req.registerChangesCallback(async () => {
+      this.onVerificationChanged?.();
+    });
+
+    if (!req.isReady() && !req.isDone() && !req.isCancelled()) {
+      const acceptReq = req.acceptWithMethods([VerificationMethod.SasV1]);
+      if (acceptReq) {
+        await this.executeOutgoingRequest(acceptReq as OutgoingRequestItem);
+      }
+    }
+
+    const ver = req.getVerification();
+    if (ver instanceof Sas) {
+      const acceptSas = ver.accept();
+      if (acceptSas) {
+        await this.executeOutgoingRequest(acceptSas as OutgoingRequestItem);
+      }
+    } else if (req.isReady()) {
+      const started = await req.startSas();
+      if (started) {
+        const [, outReq] = started;
+        await this.executeOutgoingRequest(outReq as OutgoingRequestItem);
+      }
+    }
+    this.onVerificationChanged?.();
+  }
+
+  async startSasOnReadyRequest(flowId: string): Promise<void> {
+    if (this.closed) return;
+    const req = this.machine.getVerificationRequest(new UserId(this.session.userId), flowId);
+    if (!req || !req.isReady()) return;
+    const started = await req.startSas();
+    if (started) {
+      const [sas, outReq] = started;
+      sas.registerChangesCallback(async () => {
+        this.onVerificationChanged?.();
+      });
+      await this.executeOutgoingRequest(outReq as OutgoingRequestItem);
+    }
+    this.onVerificationChanged?.();
+  }
+
+  async confirmSasMatch(flowId: string): Promise<void> {
+    if (this.closed) return;
+    const ver = this.machine.getVerification(new UserId(this.session.userId), flowId);
+    if (!(ver instanceof Sas)) return;
+    const outReqs = await ver.confirm();
+    for (const r of outReqs) {
+      await this.executeOutgoingRequest(r as OutgoingRequestItem);
+    }
+    await this.flushOutgoingRequests();
+    this.onVerificationChanged?.();
+  }
+
+  async cancelSasVerification(flowId: string): Promise<void> {
+    if (this.closed) return;
+    const ver = this.machine.getVerification(new UserId(this.session.userId), flowId);
+    if (ver instanceof Sas) {
+      const cancelReq = ver.cancel();
+      if (cancelReq) {
+        await this.executeOutgoingRequest(cancelReq as OutgoingRequestItem);
+      }
+    } else {
+      const req = this.machine.getVerificationRequest(new UserId(this.session.userId), flowId);
+      const cancelReq = req?.cancel();
+      if (cancelReq) {
+        await this.executeOutgoingRequest(cancelReq as OutgoingRequestItem);
+      }
+    }
+    this.onVerificationChanged?.();
+  }
+
+  private mapVerificationRequestToState(req: VerificationRequest): SasVerificationState {
+    const ver = req.getVerification();
+    let phase: SasVerificationState['phase'] = 'requested';
+    let emojis: Array<{ symbol: string; description: string }> | undefined;
+    let decimals: number[] | undefined;
+    let cancelReason: string | undefined;
+
+    if (req.isCancelled()) {
+      phase = 'cancelled';
+      cancelReason = req.cancelInfo?.reason();
+    } else if (req.isDone()) {
+      phase = 'done';
+    } else if (ver instanceof Sas) {
+      if (ver.isCancelled()) {
+        phase = 'cancelled';
+        cancelReason = ver.cancelInfo()?.reason();
+      } else if (ver.isDone()) {
+        phase = 'done';
+      } else if (ver.haveWeConfirmed()) {
+        phase = 'waiting-other';
+      } else if (ver.canBePresented()) {
+        phase = 'showing-sas';
+        const rawEmojis = ver.emoji();
+        if (rawEmojis && rawEmojis.length > 0) {
+          emojis = rawEmojis.map((e) => ({
+            symbol: e.symbol,
+            description: e.description,
+          }));
+        }
+        const rawDecimals = ver.decimals();
+        if (rawDecimals && rawDecimals.length > 0) {
+          decimals = Array.from(rawDecimals);
+        }
+      } else {
+        phase = 'ready';
+      }
+    } else if (req.isReady()) {
+      phase = 'ready';
+    }
+
+    return {
+      flowId: req.flowId,
+      userId: req.otherUserId.toString(),
+      otherDeviceId: req.otherDeviceId?.toString(),
+      phase,
+      isIncoming: !req.weStarted(),
+      emojis,
+      decimals,
+      cancelReason,
+    };
+  }
 }
 
 /**
  * Encrypts a browser File using Matrix's AES-256-CTR + SHA-256 attachment format.
- * Returns the ciphertext File (to upload via /_matrix/media/v3/upload) and the
- * Matrix media encryption metadata (to pair with `url: content_uri` in `content.file`).
  */
 export async function encryptMediaAttachment(file: File): Promise<{
   encryptedFile: File;

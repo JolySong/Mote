@@ -1,26 +1,59 @@
 import React from 'react';
-import { FileText, Film, Music, X } from 'lucide-react';
+import { FileText, Film, ImageDown, Music, Sparkles, X } from 'lucide-react';
 import type { PendingAttachment } from '../../types';
 import { formatFileSize, interpolate, useI18n } from '../../i18n';
 
 interface AttachmentTrayProps {
   attachments: PendingAttachment[];
+  compressImages: boolean;
+  onToggleCompressImages: () => void;
   onRemove: (id: string) => void;
 }
 
-export const AttachmentTray: React.FC<AttachmentTrayProps> = ({ attachments, onRemove }) => {
+export const AttachmentTray: React.FC<AttachmentTrayProps> = ({
+  attachments,
+  compressImages,
+  onToggleCompressImages,
+  onRemove,
+}) => {
   const { t } = useI18n();
   if (attachments.length === 0) return null;
 
   const hasNonImage = attachments.some((att) => att.kind !== 'image');
+  const hasImage = attachments.some((att) => att.kind === 'image');
 
   return (
     <div className="pb-2.5 space-y-2">
-      {hasNonImage && (
-        <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-          {interpolate(t.composer.attachmentCount, { count: attachments.length })}
+      {(hasNonImage || hasImage) && (
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            {interpolate(t.composer.attachmentCount, { count: attachments.length })}
+          </div>
+
+          {hasImage && (
+            <button
+              type="button"
+              onClick={onToggleCompressImages}
+              title={t.composer.compressImagesHint}
+              className={`h-6 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                compressImages
+                  ? 'border-teal-600/35 dark:border-teal-400/35 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {compressImages ? (
+                <ImageDown className="h-3 w-3 shrink-0" aria-hidden="true" />
+              ) : (
+                <Sparkles className="h-3 w-3 shrink-0" aria-hidden="true" />
+              )}
+              <span>
+                {compressImages ? t.composer.compressImagesOn : t.composer.compressImagesOff}
+              </span>
+            </button>
+          )}
         </div>
       )}
+
       <div className="flex items-end gap-2.5 overflow-x-auto pb-1">
         {attachments.map((att) =>
           att.kind === 'image' && att.previewUrl ? (
@@ -42,6 +75,9 @@ export const AttachmentTray: React.FC<AttachmentTrayProps> = ({ attachments, onR
                 alt={att.file.name}
                 className="block h-24 w-auto max-w-48 object-contain"
               />
+              <div className="absolute bottom-1 left-1 rounded bg-slate-900/70 px-1.5 py-0.5 text-[10px] font-mono tabular-nums text-white">
+                {formatFileSize(att.file.size)}
+              </div>
             </div>
           ) : (
             <div

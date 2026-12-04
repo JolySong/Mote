@@ -7,13 +7,20 @@ import { Avatar } from '../common/Avatar';
 interface RoomListItemProps {
   room: ChatRoom;
   isActive: boolean;
+  draftText?: string;
   onSelect: (roomId: string) => void;
 }
 
-const RoomListItemBase: React.FC<RoomListItemProps> = ({ room, isActive, onSelect }) => {
+const RoomListItemBase: React.FC<RoomListItemProps> = ({
+  room,
+  isActive,
+  draftText,
+  onSelect,
+}) => {
   const { locale, t } = useI18n();
   const displayName = room.name || room.canonicalAlias || t.common.unnamedRoom;
   const lastMsg = room.messages[room.messages.length - 1];
+  const hasDraft = Boolean(!isActive && draftText && draftText.trim().length > 0);
 
   let preview = t.sidebar.noMessagesYet;
   if (lastMsg) {
@@ -91,7 +98,16 @@ const RoomListItemBase: React.FC<RoomListItemProps> = ({ room, isActive, onSelec
                 : 'text-slate-500 dark:text-slate-400'
             }`}
           >
-            {preview}
+            {hasDraft ? (
+              <>
+                <span className="font-semibold text-rose-600 dark:text-rose-400 mr-1">
+                  {t.sidebar.draftPrefix}
+                </span>
+                <span>{draftText!.trim()}</span>
+              </>
+            ) : (
+              preview
+            )}
           </p>
           {hasUnread && (
             <span
