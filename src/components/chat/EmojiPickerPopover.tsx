@@ -107,11 +107,13 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
   const [hoveredEmoji, setHoveredEmoji] = useState<EmojiMartEntry | null>(null);
 
   useEffect(() => {
-    searchInputRef.current?.focus();
+    if (window.matchMedia('(pointer: fine)').matches) {
+      searchInputRef.current?.focus();
+    }
   }, []);
 
   useEffect(() => {
-    const handlePointerDown = (e: MouseEvent) => {
+    const handlePointerDown = (e: PointerEvent) => {
       if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
         onClose();
       }
@@ -122,10 +124,10 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
         onClose();
       }
     };
-    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('pointerdown', handlePointerDown);
     window.addEventListener('keydown', handleKeyDown);
     return () => {
-      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [onClose]);
@@ -197,7 +199,7 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
       ref={rootRef}
       role="dialog"
       aria-label={t.composer.emojiTrigger}
-      className="absolute left-0 bottom-full mb-2 z-40 w-[min(340px,calc(100vw-2rem))] rounded-2xl bg-white/95 dark:bg-[#141B24]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-[0_16px_44px_-12px_rgba(15,23,42,0.28)] dark:shadow-[0_16px_44px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col"
+      className="absolute left-0 right-0 sm:right-auto bottom-full mb-2 z-40 sm:w-[344px] rounded-2xl bg-white/95 dark:bg-[#141B24]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-[0_16px_44px_-12px_rgba(15,23,42,0.28)] dark:shadow-[0_16px_44px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col"
     >
       {/* Search Bar */}
       <div className="p-2.5 pb-2 border-b border-slate-200/70 dark:border-slate-800">
@@ -212,7 +214,7 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.composer.emojiSearchPlaceholder}
-            className="w-full h-8 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/90 pl-8 pr-2.5 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
+            className="w-full h-9 sm:h-8 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/90 pl-8 pr-2.5 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
           />
         </div>
       </div>
@@ -230,7 +232,7 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
                 aria-label={tab.label}
                 aria-pressed={active}
                 onClick={() => setActiveCategory(tab.id)}
-                className={`h-7 rounded-lg flex items-center justify-center transition-colors ${
+                className={`h-9 sm:h-7 rounded-lg flex items-center justify-center transition-colors ${
                   active
                     ? 'bg-teal-600/15 dark:bg-teal-400/15 text-teal-700 dark:text-teal-300'
                     : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800/80'
@@ -244,9 +246,9 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
       )}
 
       {/* Emoji Grid */}
-      <div className="h-60 overflow-y-auto px-2 py-2">
+      <div className="h-[min(260px,42dvh)] sm:h-60 overflow-y-auto px-2 py-2">
         {visibleEntries.length > 0 ? (
-          <div className="grid grid-cols-8 gap-0.5">
+          <div className="grid grid-cols-7 sm:grid-cols-8 gap-0.5">
             {visibleEntries.map((entry) => {
               const native = entry.skins[0].native;
               return (
@@ -257,9 +259,9 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setHoveredEmoji(entry)}
                   onClick={() => handlePick(entry)}
-                  className="h-9 w-full rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/90 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
+                  className="h-10 sm:h-9 w-full rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/90 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
                 >
-                  <EmojiIcon emoji={native} sizeClass="h-5.5 w-5.5" className="align-middle" />
+                  <EmojiIcon emoji={native} sizeClass="h-6 w-6 sm:h-5.5 sm:w-5.5" className="align-middle" />
                 </button>
               );
             })}

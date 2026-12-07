@@ -63,7 +63,7 @@ export const RoomSearchBar: React.FC<RoomSearchBarProps> = ({
   };
 
   return (
-    <div className="px-4 lg:px-6 py-2 bg-white/95 dark:bg-[#131922]/95 border-b border-slate-200/80 dark:border-slate-800/90 flex items-center gap-2 shrink-0">
+    <div className="px-2.5 sm:px-4 lg:px-6 py-2 bg-white/95 dark:bg-[#131922]/95 border-b border-slate-200/80 dark:border-slate-800/90 flex items-center gap-2 shrink-0">
       <div className="relative flex-1 min-w-0 max-w-md">
         <Search
           className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400"
@@ -88,7 +88,7 @@ export const RoomSearchBar: React.FC<RoomSearchBarProps> = ({
             }
           }}
           placeholder={t.chat.searchPlaceholder}
-          className="w-full h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-8 pr-3 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
+          className="w-full h-10 sm:h-8 rounded-xl sm:rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 pl-8.5 pr-3 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
         />
       </div>
 
@@ -110,9 +110,9 @@ export const RoomSearchBar: React.FC<RoomSearchBarProps> = ({
           onClick={handlePrev}
           title={t.chat.searchPrev}
           aria-label={t.chat.searchPrev}
-          className="h-7 w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center transition-colors"
+          className="h-9 w-9 sm:h-7 sm:w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center transition-colors"
         >
-          <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronUp className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
@@ -120,18 +120,18 @@ export const RoomSearchBar: React.FC<RoomSearchBarProps> = ({
           onClick={handleNext}
           title={t.chat.searchNext}
           aria-label={t.chat.searchNext}
-          className="h-7 w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center transition-colors"
+          className="h-9 w-9 sm:h-7 sm:w-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 flex items-center justify-center transition-colors"
         >
-          <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
+          <ChevronDown className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={onClose}
           title={t.common.close}
           aria-label={t.common.close}
-          className="h-7 w-7 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+          className="h-9 w-9 sm:h-7 sm:w-7 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
         >
-          <X className="h-3.5 w-3.5" aria-hidden="true" />
+          <X className="h-4 w-4 sm:h-3.5 sm:w-3.5" aria-hidden="true" />
         </button>
       </div>
     </div>

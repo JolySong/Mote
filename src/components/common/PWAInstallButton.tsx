@@ -58,13 +58,14 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
               role="dialog"
               aria-modal="true"
               aria-label={t.pwa.iosGuideTitle}
-              className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/55 backdrop-blur-xs p-4"
+              className="animate-apple-backdrop fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-slate-950/55 backdrop-blur-xs p-0 sm:p-4"
               onClick={() => setShowIOSGuide(false)}
             >
               <div
-                className="w-full max-w-sm rounded-2xl bg-white dark:bg-[#131922] border border-slate-200 dark:border-slate-800 p-5 shadow-xl space-y-3"
+                className="animate-apple-modal w-full max-w-none sm:max-w-sm rounded-t-[26px] sm:rounded-2xl bg-white dark:bg-[#131922] border-t sm:border border-slate-200 dark:border-slate-800 px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-5 shadow-xl space-y-3"
                 onClick={(e) => e.stopPropagation()}
               >
+                <div className="sm:hidden mx-auto h-1 w-10 rounded-full bg-slate-300/80 dark:bg-slate-700" />
                 <div className="flex items-center justify-between gap-2">
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-50">
                     {t.pwa.iosGuideTitle}
@@ -73,7 +74,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                     type="button"
                     onClick={() => setShowIOSGuide(false)}
                     aria-label={t.common.close}
-                    className="h-7 w-7 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
+                    className="h-9 w-9 sm:h-7 sm:w-7 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
                   >
                     <X className="h-4 w-4" aria-hidden="true" />
                   </button>
@@ -85,7 +86,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'c
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
-                  className="w-full h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors"
+                  className="w-full h-10 sm:h-9 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold transition-colors"
                 >
                   {t.common.close}
                 </button>

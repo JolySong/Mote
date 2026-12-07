@@ -192,7 +192,7 @@ export const AppShell: React.FC = () => {
   if (!session) return null;
 
   return (
-    <div className="h-dvh w-screen overflow-hidden flex bg-[#F6F7F9] dark:bg-[#0B0F14] text-slate-900 dark:text-slate-100">
+    <div className="h-dvh w-full overflow-hidden flex bg-[#F6F7F9] dark:bg-[#0B0F14] text-slate-900 dark:text-slate-100">
       {/* Left Room Sidebar — full width on mobile when no room selected, fixed width on desktop */}
       <div
         className={`${
@@ -303,8 +303,14 @@ export const AppShell: React.FC = () => {
 
       {/* Right Room Inspector Drawer (Lazy-loaded on demand) */}
       {activeRoom && inspectorOpen && (
-        <div className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto flex justify-end bg-slate-950/40 lg:bg-transparent">
-          <div className="w-full max-w-sm lg:w-80 h-full">
+        <div
+          className="fixed inset-0 z-40 lg:static lg:inset-auto lg:z-auto flex justify-end bg-slate-950/45 backdrop-blur-[2px] lg:backdrop-blur-none lg:bg-transparent"
+          onClick={handleCloseInspector}
+        >
+          <div
+            className="w-[min(100vw,24rem)] lg:w-80 h-full"
+            onClick={(e) => e.stopPropagation()}
+          >
             <Suspense fallback={null}>
               <RoomInspector
                 room={activeRoom}
@@ -322,7 +328,7 @@ export const AppShell: React.FC = () => {
 
       {/* Toast Notifications */}
       {toasts.length > 0 && (
-        <div className="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm pointer-events-none">
+        <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-3 sm:inset-x-auto sm:top-4 sm:right-4 z-50 flex flex-col gap-2 sm:max-w-sm pointer-events-none">
           {toasts.map((toast) => (
             <div
               key={toast.id}

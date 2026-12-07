@@ -164,7 +164,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
   return (
     <aside className="h-full w-full flex flex-col bg-[#F1F3F6] dark:bg-[#0F141B] border-r border-slate-200/80 dark:border-slate-800/90">
       {/* Top Search + Integrated Join/Create Action + Filter Tabs */}
-      <div className="px-3.5 pt-3.5 pb-3 space-y-2.5">
+      <div className="px-3.5 pt-[max(0.875rem,env(safe-area-inset-top))] pb-3 space-y-2.5 shrink-0">
         <div className="flex items-center gap-2">
           <div className="relative flex-1 min-w-0">
             <Search
@@ -176,7 +176,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t.sidebar.searchPlaceholder}
-              className="w-full h-9 rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#141B24] pl-9 pr-3 text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
+              className="w-full h-10 sm:h-9 rounded-xl sm:rounded-lg border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#141B24] pl-9 pr-3 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
             />
           </div>
 
@@ -185,13 +185,13 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
             onClick={onOpenRoomModal}
             title={t.sidebar.newRoom}
             aria-label={t.sidebar.newRoom}
-            className="h-9 w-9 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white flex items-center justify-center transition-colors shrink-0"
+            className="h-10 w-10 sm:h-9 sm:w-9 rounded-xl sm:rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white flex items-center justify-center transition-colors shrink-0"
           >
-            <Plus className="h-4 w-4" aria-hidden="true" />
+            <Plus className="h-4.5 w-4.5 sm:h-4 sm:w-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-0.5 rounded-lg bg-slate-200/60 dark:bg-slate-800/70">
+        <div className="grid grid-cols-4 gap-1 p-1 sm:p-0.5 rounded-xl sm:rounded-lg bg-slate-200/60 dark:bg-slate-800/70">
           {filterTabs.map((tab) => {
             const active = filter === tab.value;
             const showUnreadBadge = tab.value === 'unread' && totalUnreadCount > 0;
@@ -200,7 +200,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                 key={tab.value}
                 type="button"
                 onClick={() => setFilter(tab.value)}
-                className={`py-1.5 px-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 min-w-0 ${
+                className={`py-2 sm:py-1.5 px-1 rounded-lg sm:rounded-md text-xs font-medium transition-colors whitespace-nowrap inline-flex items-center justify-center gap-1 min-w-0 ${
                   active
                     ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-900 dark:text-slate-100'
                     : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
@@ -328,7 +328,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                       type="button"
                       disabled={busy}
                       onClick={() => handleInviteAction(invite.roomId, 'accept')}
-                      className="flex-1 h-8 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                      className="flex-1 h-10 sm:h-8 rounded-lg bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
                     >
                       <Check className="h-3.5 w-3.5" />
                       <span>{t.sidebar.acceptInvite}</span>
@@ -337,7 +337,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                       type="button"
                       disabled={busy}
                       onClick={() => handleInviteAction(invite.roomId, 'decline')}
-                      className="flex-1 h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
+                      className="flex-1 h-10 sm:h-8 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium inline-flex items-center justify-center gap-1 disabled:opacity-50"
                     >
                       <X className="h-3.5 w-3.5" />
                       <span>{t.sidebar.declineInvite}</span>
@@ -375,13 +375,13 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
 
       {/* Bottom Profile Center Trigger + Sign Out */}
       {session && (
-        <div className="p-3 border-t border-slate-200/80 dark:border-slate-800/90 bg-white/70 dark:bg-[#111720]">
+        <div className="px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-slate-200/80 dark:border-slate-800/90 bg-white/70 dark:bg-[#111720] shrink-0">
           <div className="flex items-center justify-between gap-1.5">
             <button
               type="button"
               onClick={onOpenProfileModal}
               title={t.profile.openSettings}
-              className="min-w-0 flex-1 -ml-1.5 px-1.5 py-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 text-left transition-colors"
+              className="min-w-0 flex-1 -ml-1.5 px-1.5 py-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 text-left transition-colors"
             >
               <Avatar
                 id={session.userId}
@@ -406,7 +406,7 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
                 onClick={() => void signOut()}
                 title={t.auth.signOut}
                 aria-label={t.auth.signOut}
-                className="h-9 w-9 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors shrink-0"
+                className="h-10 w-10 sm:h-9 sm:w-9 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors shrink-0"
               >
                 <LogOut className="h-4 w-4" aria-hidden="true" />
               </button>

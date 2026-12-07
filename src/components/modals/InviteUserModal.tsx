@@ -4,6 +4,7 @@ import type { ChatRoom, DirectoryUser } from '../../types';
 import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { Avatar } from '../common/Avatar';
+import { AppleInput } from '../common/AppleInput';
 
 const MATRIX_USER_ID_REGEX = /^@[^\s:]+:[^\s]+$/;
 
@@ -120,15 +121,16 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({ open, room, on
       role="dialog"
       aria-modal="true"
       aria-label={t.invite.title}
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="animate-apple-backdrop fixed inset-0 z-50 bg-slate-950/45 dark:bg-black/60 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={() => {
         if (!submittingId) onClose();
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl bg-white dark:bg-[#131922] border border-slate-200 dark:border-slate-800 shadow-lg p-6 space-y-5 my-auto"
+        className="animate-apple-modal w-full max-w-none sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#131922]/95 backdrop-blur-2xl border-t sm:border border-slate-200/80 dark:border-white/[0.1] shadow-[0_24px_80px_-16px_rgba(15,23,42,0.28)] dark:shadow-[0_28px_90px_-16px_rgba(0,0,0,0.72)] px-5 pt-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:p-7 space-y-5 my-0 sm:my-auto"
         onClick={(e) => e.stopPropagation()}
       >
+        <div className="sm:hidden mx-auto h-1 w-10 rounded-full bg-slate-300/80 dark:bg-slate-700" />
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1">
@@ -144,7 +146,7 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({ open, room, on
             disabled={Boolean(submittingId)}
             onClick={onClose}
             aria-label={t.common.close}
-            className="h-8 w-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+            className="h-9 w-9 sm:h-8 sm:w-8 rounded-full bg-slate-100/90 hover:bg-slate-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center shrink-0 transition-colors"
           >
             <X className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -152,19 +154,14 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({ open, room, on
 
         {/* Directory Search */}
         <div className="space-y-2">
-          <div className="relative">
-            <Search
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400"
-              aria-hidden="true"
-            />
-            <input
-              type="search"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={t.invite.searchPlaceholder}
-              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 pl-9 pr-3 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
-            />
-          </div>
+          <AppleInput
+            type="search"
+            compact
+            leadingIcon={<Search className="h-4 w-4" />}
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder={t.invite.searchPlaceholder}
+          />
 
           {searching && (
             <div className="py-2 flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -240,39 +237,24 @@ export const InviteUserModal: React.FC<InviteUserModalProps> = ({ open, room, on
 
         {/* Direct Matrix ID Invite Form */}
         <form onSubmit={handleSubmit} className="space-y-3.5">
-          <div className="space-y-1.5">
-            <label
-              htmlFor="invite-userid-input"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              {t.invite.userIdLabel}
-            </label>
-            <input
-              id="invite-userid-input"
-              type="text"
-              value={userIdInput}
-              onChange={(e) => setUserIdInput(e.target.value)}
-              placeholder={t.invite.userIdPlaceholder}
-              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 text-sm font-mono text-slate-900 dark:text-slate-100 placeholder:font-sans placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-            />
-          </div>
+          <AppleInput
+            id="invite-userid-input"
+            type="text"
+            label={t.invite.userIdLabel}
+            monospace
+            value={userIdInput}
+            onChange={(e) => setUserIdInput(e.target.value)}
+            placeholder={t.invite.userIdPlaceholder}
+          />
 
-          <div className="space-y-1.5">
-            <label
-              htmlFor="invite-reason-input"
-              className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-            >
-              {t.invite.reasonLabel}
-            </label>
-            <input
-              id="invite-reason-input"
-              type="text"
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder={t.invite.reasonPlaceholder}
-              className="w-full h-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/20"
-            />
-          </div>
+          <AppleInput
+            id="invite-reason-input"
+            type="text"
+            label={t.invite.reasonLabel}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder={t.invite.reasonPlaceholder}
+          />
 
           {error && (
             <div

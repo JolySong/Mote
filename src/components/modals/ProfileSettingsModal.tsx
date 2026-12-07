@@ -25,6 +25,7 @@ import { Avatar } from '../common/Avatar';
 import { LocaleToggle } from '../common/LocaleToggle';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { PWAInstallButton } from '../common/PWAInstallButton';
+import { AppleInput } from '../common/AppleInput';
 import { SecurityDevicesPanel } from './SecurityDevicesPanel';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024; // 10 MB
@@ -208,17 +209,18 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label={t.profile.title}
-      className="fixed inset-0 z-50 bg-slate-950/55 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+      className="animate-apple-backdrop fixed inset-0 z-50 bg-slate-950/45 dark:bg-black/60 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4 overflow-y-auto"
       onClick={() => {
         if (!saving) onClose();
       }}
     >
       <div
-        className="w-full max-w-3xl max-h-[90dvh] rounded-2xl bg-white dark:bg-[#131922] border border-slate-200 dark:border-slate-800 shadow-xl flex flex-col overflow-hidden my-auto"
+        className="animate-apple-modal w-full max-w-3xl max-h-[92dvh] sm:max-h-[90dvh] rounded-t-[26px] sm:rounded-[26px] bg-white/95 dark:bg-[#131922]/95 backdrop-blur-2xl border-t sm:border border-slate-200/80 dark:border-white/[0.1] shadow-[0_24px_80px_-16px_rgba(15,23,42,0.28)] dark:shadow-[0_28px_90px_-16px_rgba(0,0,0,0.72)] flex flex-col overflow-hidden my-0 sm:my-auto"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header + Tabs */}
-        <div className="px-6 pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800 space-y-3 shrink-0">
+        <div className="px-4 sm:px-6 pt-3 sm:pt-4 pb-3 border-b border-slate-200/80 dark:border-slate-800 space-y-3 shrink-0">
+          <div className="sm:hidden mx-auto h-1 w-10 rounded-full bg-slate-300/80 dark:bg-slate-700" />
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-0.5 min-w-0">
               <h2 className="text-base font-bold text-slate-900 dark:text-slate-50">
@@ -233,17 +235,17 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               disabled={saving}
               onClick={onClose}
               aria-label={t.common.close}
-              className="h-8 w-8 rounded-lg text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+              className="h-9 w-9 sm:h-8 sm:w-8 rounded-full bg-slate-100/90 hover:bg-slate-200/80 dark:bg-white/10 dark:hover:bg-white/15 text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white flex items-center justify-center shrink-0 transition-colors"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/80">
+          <div className="flex sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-900/80">
             <button
               type="button"
               onClick={() => setActiveTab('general')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+              className={`flex-1 sm:flex-initial h-9 sm:h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
                 activeTab === 'general'
                   ? 'bg-white dark:bg-[#19222E] text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -255,7 +257,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('security')}
-              className={`h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+              className={`flex-1 sm:flex-initial h-9 sm:h-8 px-3 rounded-lg text-xs font-medium inline-flex items-center justify-center gap-1.5 transition-colors ${
                 activeTab === 'security'
                   ? 'bg-white dark:bg-[#19222E] text-slate-900 dark:text-slate-100 shadow-xs'
                   : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100'
@@ -268,13 +270,13 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         </div>
 
         {activeTab === 'security' ? (
-          <div className="flex-1 overflow-y-auto p-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:pb-6">
             <SecurityDevicesPanel />
           </div>
         ) : (
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
           {/* Two-column body: Left = Basic Info, Right = Preferences */}
-          <div className="flex-1 overflow-y-auto p-6">
+          <div className="flex-1 overflow-y-auto p-4 sm:p-6">
             <div className="grid grid-cols-1 md:grid-cols-[1.15fr_1fr] gap-6 items-start">
               {/* Left Column: Basic Profile Info & Account Identity */}
               <div className="space-y-5">
@@ -362,31 +364,23 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   )}
                 </div>
 
-                {/* Nickname (Editable, Case-sensitive) */}
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <label
-                      htmlFor="profile-displayname-input"
-                      className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-                    >
-                      {t.profile.displayNameLabel}
-                    </label>
-                    <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                {/* Nickname (Editable, Case-sensitive, Apple focus-enlarge) */}
+                <AppleInput
+                  id="profile-displayname-input"
+                  type="text"
+                  label={t.profile.displayNameLabel}
+                  hint={
+                    <span className="inline-flex items-center gap-1">
+                      <Pencil className="h-2.5 w-2.5" aria-hidden="true" />
                       <span>{t.profile.nicknameHint}</span>
                     </span>
-                  </div>
-                  <input
-                    id="profile-displayname-input"
-                    type="text"
-                    maxLength={64}
-                    disabled={saving}
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={t.profile.displayNamePlaceholder}
-                    className="w-full h-10 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/15 transition-colors disabled:opacity-50"
-                  />
-                </div>
+                  }
+                  maxLength={64}
+                  disabled={saving}
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  placeholder={t.profile.displayNamePlaceholder}
+                />
 
                 {/* Account Identity Metadata */}
                 <div className="rounded-xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 p-3.5 space-y-2.5 text-xs">
@@ -456,7 +450,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                         : ACCENT_PRESETS.find((p) => p.id === accent.preset)?.hex}
                     </span>
                   </div>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {ACCENT_PRESETS.map((preset) => {
                       const active = accent.preset === preset.id;
                       const label =
@@ -686,7 +680,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
           </div>
 
           {/* Footer */}
-          <div className="px-6 py-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 flex items-center justify-end gap-2 shrink-0">
+          <div className="px-4 sm:px-6 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] sm:py-4 border-t border-slate-200/80 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/30 flex items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               disabled={saving}

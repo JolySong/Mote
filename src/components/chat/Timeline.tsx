@@ -279,7 +279,7 @@ const TimelineBase: React.FC<TimelineProps> = ({
       <div
         ref={scrollContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-6 lg:px-8 py-4"
+        className="flex-1 overflow-y-auto overflow-x-hidden px-2.5 sm:px-6 lg:px-8 py-3 sm:py-4"
       >
         <div className="max-w-4xl mx-auto min-w-0">
           {room.messages.length === 0 ? (
@@ -393,7 +393,7 @@ const TimelineBase: React.FC<TimelineProps> = ({
         <button
           type="button"
           onClick={() => scrollToBottom(true)}
-          className="absolute bottom-4 right-5 h-9 px-3.5 rounded-xl bg-white dark:bg-[#19222E] border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+          className="absolute bottom-3 right-3 sm:bottom-4 sm:right-5 h-10 sm:h-9 px-3.5 rounded-xl bg-white dark:bg-[#19222E] border border-slate-200 dark:border-slate-700 shadow-sm text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
         >
           <ArrowDown className="h-3.5 w-3.5" aria-hidden="true" />
           <span>{t.chat.scrollToLatest}</span>

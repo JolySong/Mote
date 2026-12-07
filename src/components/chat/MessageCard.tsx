@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertCircle,
@@ -75,7 +75,11 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
     x: number;
     y: number;
     selectedText: string;
+    asBottomSheet: boolean;
   } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const sheetOpenedAtRef = useRef<number>(0);
 
   const isPersistedEvent = message.status === 'sent' && !message.id.startsWith('local_');
   const canContextMenu = message.status === 'sent' && message.type !== 'redacted';
@@ -89,6 +93,18 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   const canRedact = Boolean(onRedact && isOwn && isPersistedEvent && message.type !== 'redacted');
   const canReact = Boolean(onToggleReaction && isPersistedEvent && message.type !== 'redacted');
 
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    touchStartRef.current = null;
+  };
+
+  useEffect(() => {
+    return () => clearLongPressTimer();
+  }, []);
+
   useEffect(() => {
     if (!contextMenu && !reactionPickerOpen) return;
     const closeMenus = () => {
@@ -99,15 +115,20 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') closeMenus();
     };
-    window.addEventListener('click', closeMenus);
+    const isBottomSheet = Boolean(contextMenu?.asBottomSheet);
+    if (!isBottomSheet) {
+      window.addEventListener('click', closeMenus);
+      window.addEventListener('scroll', closeMenus, true);
+    }
     window.addEventListener('resize', closeMenus);
-    window.addEventListener('scroll', closeMenus, true);
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('cw:close-message-menus', closeMenus);
     return () => {
-      window.removeEventListener('click', closeMenus);
+      if (!isBottomSheet) {
+        window.removeEventListener('click', closeMenus);
+        window.removeEventListener('scroll', closeMenus, true);
+      }
       window.removeEventListener('resize', closeMenus);
-      window.removeEventListener('scroll', closeMenus, true);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('cw:close-message-menus', closeMenus);
     };
@@ -119,11 +140,54 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
     window.dispatchEvent(new CustomEvent('cw:close-message-menus'));
     setConfirmRedactInMenu(false);
     const selectedText = window.getSelection()?.toString().trim() || '';
+    const isMobile = window.innerWidth < 640;
+    if (isMobile) {
+      sheetOpenedAtRef.current = performance.now();
+      setContextMenu({ x: 0, y: 0, selectedText, asBottomSheet: true });
+      return;
+    }
     const menuWidth = 224;
     const menuHeight = 230;
     const clampedX = Math.max(8, Math.min(e.clientX, window.innerWidth - menuWidth - 8));
     const clampedY = Math.max(8, Math.min(e.clientY, window.innerHeight - menuHeight - 8));
-    setContextMenu({ x: clampedX, y: clampedY, selectedText });
+    setContextMenu({ x: clampedX, y: clampedY, selectedText, asBottomSheet: false });
+  };
+
+  const handleCardTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!canContextMenu || e.touches.length !== 1) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, video, audio, input, textarea')) return;
+    clearLongPressTimer();
+    const touch = e.touches[0];
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+    longPressTimerRef.current = window.setTimeout(() => {
+      longPressTimerRef.current = null;
+      touchStartRef.current = null;
+      window.dispatchEvent(new CustomEvent('cw:close-message-menus'));
+      setConfirmRedactInMenu(false);
+      sheetOpenedAtRef.current = performance.now();
+      if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+        try {
+          navigator.vibrate(12);
+        } catch {
+          // ignore vibration unsupported
+        }
+      }
+      setContextMenu({ x: 0, y: 0, selectedText: '', asBottomSheet: true });
+    }, 480);
+  };
+
+  const handleCardTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (!touchStartRef.current || e.touches.length !== 1) {
+      clearLongPressTimer();
+      return;
+    }
+    const touch = e.touches[0];
+    const dx = Math.abs(touch.clientX - touchStartRef.current.x);
+    const dy = Math.abs(touch.clientY - touchStartRef.current.y);
+    if (dx > 10 || dy > 10) {
+      clearLongPressTimer();
+    }
   };
 
   const receipts = useMemo(() => {
@@ -241,7 +305,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
               disabled={!canReact}
               onClick={() => onToggleReaction?.(message.id, group.key)}
               title={tooltipNames}
-              className={`h-6 px-2 rounded-lg border text-xs inline-flex items-center gap-1 transition-colors select-none ${
+              className={`h-7 sm:h-6 px-2.5 sm:px-2 rounded-lg border text-xs inline-flex items-center gap-1 transition-colors select-none ${
                 reactedBySelf
                   ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50 dark:bg-teal-950/50 text-teal-800 dark:text-teal-200 font-semibold'
                   : 'border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#141B24] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800'
@@ -297,9 +361,9 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
 
   return (
     <article
-      className={`group flex gap-3 min-w-0 max-w-full rounded-2xl transition-colors ${
+      className={`group flex gap-2 sm:gap-3 min-w-0 max-w-full rounded-2xl transition-colors ${
         isOwn ? 'justify-end' : 'justify-start'
-      } ${isGroupedWithPrev ? 'pt-1.5' : 'pt-5'} ${
+      } ${isGroupedWithPrev ? 'pt-1.5' : 'pt-4 sm:pt-5'} ${
         isHighlighted
           ? 'bg-teal-500/10 dark:bg-teal-400/10 px-2 -mx-2 pb-1.5 ring-1 ring-teal-500/35'
           : ''
@@ -320,7 +384,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
       )}
 
       <div
-        className={`min-w-0 max-w-[min(42rem,85%)] flex flex-col ${
+        className={`min-w-0 max-w-[calc(100%-3rem)] sm:max-w-[min(42rem,85%)] flex flex-col ${
           isOwn ? 'items-end' : 'items-start'
         }`}
       >
@@ -348,8 +412,12 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
         >
           <div
             onContextMenu={handleCardContextMenu}
+            onTouchStart={handleCardTouchStart}
+            onTouchMove={handleCardTouchMove}
+            onTouchEnd={clearLongPressTimer}
+            onTouchCancel={clearLongPressTimer}
             className={`min-w-0 max-w-full rounded-2xl border transition-colors ${
-              isStandaloneImage ? 'p-1.5' : 'px-4 py-3'
+              isStandaloneImage ? 'p-1.5' : 'px-3.5 py-2.5 sm:px-4 sm:py-3'
             } ${
               message.status === 'failed'
                 ? 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/80'
@@ -453,10 +521,10 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
             )}
           </div>
 
-          {/* Subtle Hover Action Buttons */}
+          {/* Subtle Hover Action Buttons (Desktop only; mobile uses long-press sheet) */}
           {message.status === 'sent' && message.type !== 'redacted' && (
             <div
-              className={`relative flex items-center gap-0.5 pb-1 shrink-0 transition-opacity ${
+              className={`relative hidden sm:flex items-center gap-0.5 pb-1 shrink-0 transition-opacity ${
                 reactionPickerOpen
                   ? 'opacity-100'
                   : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
@@ -565,117 +633,241 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
 
       {contextMenu &&
         createPortal(
-          <div
-            role="menu"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => e.preventDefault()}
-            className="fixed z-[100] min-w-[210px] rounded-2xl bg-white/95 dark:bg-[#161E29]/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6)] p-1.5 space-y-0.5"
-          >
-            {canReact && (
-              <div className="flex items-center justify-between gap-0.5 px-1 py-1 mb-1 border-b border-slate-200/70 dark:border-slate-800">
-                {QUICK_REACTIONS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => {
-                      setContextMenu(null);
-                      onToggleReaction?.(message.id, emoji);
-                    }}
-                    className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-transform hover:scale-110"
-                  >
-                    <EmojiIcon emoji={emoji} sizeClass="h-4.5 w-4.5" className="align-middle" />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            <button
-              type="button"
-              role="menuitem"
+          contextMenu.asBottomSheet ? (
+            <div
+              className="fixed inset-0 z-[100] bg-slate-950/45 backdrop-blur-[2px] flex items-end"
               onClick={() => {
+                if (performance.now() - sheetOpenedAtRef.current < 320) return;
                 setContextMenu(null);
-                onReply(message);
+                setConfirmRedactInMenu(false);
               }}
-              className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-teal-600/12 dark:hover:bg-teal-400/15 hover:text-teal-800 dark:hover:text-teal-200 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              onContextMenu={(e) => e.preventDefault()}
             >
-              <CornerUpLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{t.chat.quoteReplyAction}</span>
-            </button>
-
-            {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  const textToCopy = contextMenu.selectedText || message.body;
-                  setContextMenu(null);
-                  void handleCopyText(textToCopy);
-                }}
-                className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                className="w-full rounded-t-[26px] bg-white dark:bg-[#141B24] border-t border-slate-200/85 dark:border-slate-700/80 shadow-[0_-16px_44px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_-16px_44px_-8px_rgba(0,0,0,0.7)] px-3 pt-2.5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-1 animate-apple-modal"
               >
-                <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{t.common.copy}</span>
-              </button>
-            )}
+                <div className="mx-auto mb-2 h-1 w-10 rounded-full bg-slate-300/80 dark:bg-slate-700" />
 
-            {canEdit && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setContextMenu(null);
-                  onEdit?.(message);
-                }}
-                className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
-              >
-                <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>{t.chat.editAction}</span>
-              </button>
-            )}
-
-            {canRedact && (
-              <div className="pt-0.5 border-t border-slate-200/70 dark:border-slate-800">
-                {!confirmRedactInMenu ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => setConfirmRedactInMenu(true)}
-                    className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 transition-colors whitespace-nowrap"
-                  >
-                    <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span>{t.chat.redactAction}</span>
-                  </button>
-                ) : (
-                  <div className="p-2 space-y-1.5">
-                    <p className="text-[11px] leading-snug text-rose-700 dark:text-rose-300">
-                      {t.chat.redactConfirm}
-                    </p>
-                    <div className="flex items-center gap-1.5">
+                {canReact && (
+                  <div className="flex items-center justify-between gap-1 px-1 py-1.5 mb-1 border-b border-slate-200/70 dark:border-slate-800">
+                    {QUICK_REACTIONS.map((emoji) => (
                       <button
+                        key={emoji}
                         type="button"
                         onClick={() => {
                           setContextMenu(null);
-                          setConfirmRedactInMenu(false);
-                          onRedact?.(message);
+                          onToggleReaction?.(message.id, emoji);
                         }}
-                        className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                        className="h-11 flex-1 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 flex items-center justify-center transition-transform"
                       >
-                        {t.common.confirm}
+                        <EmojiIcon emoji={emoji} sizeClass="h-6 w-6" className="align-middle" />
                       </button>
+                    ))}
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setContextMenu(null);
+                    onReply(message);
+                  }}
+                  className="w-full px-3.5 py-3 rounded-xl text-left text-sm font-medium text-slate-800 dark:text-slate-100 active:bg-teal-600/12 dark:active:bg-teal-400/15 flex items-center gap-3 transition-colors"
+                >
+                  <CornerUpLeft className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                  <span>{t.chat.quoteReplyAction}</span>
+                </button>
+
+                {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const textToCopy = contextMenu.selectedText || message.body;
+                      setContextMenu(null);
+                      void handleCopyText(textToCopy);
+                    }}
+                    className="w-full px-3.5 py-3 rounded-xl text-left text-sm font-medium text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800/80 flex items-center gap-3 transition-colors"
+                  >
+                    <Copy className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                    <span>{t.common.copy}</span>
+                  </button>
+                )}
+
+                {canEdit && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setContextMenu(null);
+                      onEdit?.(message);
+                    }}
+                    className="w-full px-3.5 py-3 rounded-xl text-left text-sm font-medium text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800/80 flex items-center gap-3 transition-colors"
+                  >
+                    <Pencil className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+                    <span>{t.chat.editAction}</span>
+                  </button>
+                )}
+
+                {canRedact && (
+                  <div className="pt-1 border-t border-slate-200/70 dark:border-slate-800">
+                    {!confirmRedactInMenu ? (
                       <button
                         type="button"
-                        onClick={() => setConfirmRedactInMenu(false)}
-                        className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
+                        role="menuitem"
+                        onClick={() => setConfirmRedactInMenu(true)}
+                        className="w-full px-3.5 py-3 rounded-xl text-left text-sm font-medium text-rose-600 dark:text-rose-400 active:bg-rose-50 dark:active:bg-rose-950/40 flex items-center gap-3 transition-colors"
                       >
-                        {t.common.cancel}
+                        <Undo2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        <span>{t.chat.redactAction}</span>
                       </button>
-                    </div>
+                    ) : (
+                      <div className="p-2.5 space-y-2.5">
+                        <p className="text-xs leading-snug text-rose-700 dark:text-rose-300">
+                          {t.chat.redactConfirm}
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setContextMenu(null);
+                              setConfirmRedactInMenu(false);
+                              onRedact?.(message);
+                            }}
+                            className="flex-1 h-10 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold"
+                          >
+                            {t.common.confirm}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmRedactInMenu(false)}
+                            className="flex-1 h-10 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs font-medium"
+                          >
+                            {t.common.cancel}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
-            )}
-          </div>,
+            </div>
+          ) : (
+            <div
+              role="menu"
+              style={{ left: contextMenu.x, top: contextMenu.y }}
+              onClick={(e) => e.stopPropagation()}
+              onContextMenu={(e) => e.preventDefault()}
+              className="fixed z-[100] min-w-[210px] rounded-2xl bg-white/95 dark:bg-[#161E29]/95 backdrop-blur-xl border border-slate-200/85 dark:border-slate-700/80 shadow-[0_12px_36px_-8px_rgba(15,23,42,0.22)] dark:shadow-[0_12px_36px_-8px_rgba(0,0,0,0.6)] p-1.5 space-y-0.5"
+            >
+              {canReact && (
+                <div className="flex items-center justify-between gap-0.5 px-1 py-1 mb-1 border-b border-slate-200/70 dark:border-slate-800">
+                  {QUICK_REACTIONS.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      onClick={() => {
+                        setContextMenu(null);
+                        onToggleReaction?.(message.id, emoji);
+                      }}
+                      className="h-7 w-7 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-transform hover:scale-110"
+                    >
+                      <EmojiIcon emoji={emoji} sizeClass="h-4.5 w-4.5" className="align-middle" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setContextMenu(null);
+                  onReply(message);
+                }}
+                className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-teal-600/12 dark:hover:bg-teal-400/15 hover:text-teal-800 dark:hover:text-teal-200 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+              >
+                <CornerUpLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>{t.chat.quoteReplyAction}</span>
+              </button>
+
+              {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const textToCopy = contextMenu.selectedText || message.body;
+                    setContextMenu(null);
+                    void handleCopyText(textToCopy);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+                >
+                  <Copy className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.common.copy}</span>
+                </button>
+              )}
+
+              {canEdit && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setContextMenu(null);
+                    onEdit?.(message);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800/80 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+                >
+                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.chat.editAction}</span>
+                </button>
+              )}
+
+              {canRedact && (
+                <div className="pt-0.5 border-t border-slate-200/70 dark:border-slate-800">
+                  {!confirmRedactInMenu ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => setConfirmRedactInMenu(true)}
+                      className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-2.5 transition-colors whitespace-nowrap"
+                    >
+                      <Undo2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                      <span>{t.chat.redactAction}</span>
+                    </button>
+                  ) : (
+                    <div className="p-2 space-y-1.5">
+                      <p className="text-[11px] leading-snug text-rose-700 dark:text-rose-300">
+                        {t.chat.redactConfirm}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setContextMenu(null);
+                            setConfirmRedactInMenu(false);
+                            onRedact?.(message);
+                          }}
+                          className="flex-1 h-7 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold"
+                        >
+                          {t.common.confirm}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmRedactInMenu(false)}
+                          className="flex-1 h-7 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[11px]"
+                        >
+                          {t.common.cancel}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          ),
           document.body,
         )}
     </article>

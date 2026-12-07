@@ -454,7 +454,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
           : t.composer.placeholder;
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 pb-4 pt-1 shrink-0">
+    <div className="px-2.5 sm:px-6 lg:px-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 pt-1 shrink-0">
       <div className="relative max-w-4xl mx-auto">
         {/* @ Mention Autocomplete Popover */}
         {isMentionMenuOpen && (
@@ -474,12 +474,12 @@ const ComposerBase: React.FC<ComposerProps> = ({
                       role="option"
                       aria-selected={active}
                       data-mention-idx={idx}
-                      onMouseDown={(e) => {
+                      onPointerDown={(e) => {
                         e.preventDefault();
                         insertMentionCandidate(item);
                       }}
                       onMouseEnter={() => setHighlightedIndex(idx)}
-                      className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
+                      className={`w-full px-2.5 py-2.5 sm:py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
                         active
                           ? 'bg-teal-600/12 dark:bg-teal-400/15 text-slate-900 dark:text-slate-50'
                           : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
@@ -528,7 +528,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
           </Suspense>
         )}
 
-        <div className="rounded-2xl bg-white dark:bg-[#141B24] border border-slate-200/90 dark:border-slate-800 p-3 shadow-xs">
+        <div className="rounded-2xl bg-white dark:bg-[#141B24] border border-slate-200/90 dark:border-slate-800 p-2 sm:p-3 shadow-xs">
           {/* Editing Context Strip */}
           {editingMessage && (
             <div className="mb-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 flex items-start justify-between gap-3">
@@ -590,7 +590,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
           )}
 
           {/* Input Row */}
-          <div className="flex items-end gap-2">
+          <div className="flex items-end gap-1.5 sm:gap-2">
             {!editingMessage && (
               <>
                 <input
@@ -620,7 +620,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
 
             <button
               type="button"
-              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
               onClick={() => setEmojiPickerOpen((v) => !v)}
               title={t.composer.emojiTrigger}
               aria-label={t.composer.emojiTrigger}
@@ -688,14 +688,15 @@ const ComposerBase: React.FC<ComposerProps> = ({
               onKeyDown={handleKeyDown}
               onPaste={editingMessage ? undefined : onPaste}
               placeholder={placeholderText}
-              className="flex-1 resize-none bg-transparent py-2 px-1.5 text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
+              className="flex-1 min-w-0 resize-none bg-transparent py-2 px-1 sm:px-1.5 text-[16px] sm:text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
             />
 
             <button
               type="button"
               disabled={!canSend}
               onClick={() => void handleSend()}
-              className="h-10 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              aria-label={editingMessage ? t.composer.saveEdit : t.composer.send}
+              className="h-10 w-10 sm:w-auto sm:px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               {editingMessage ? (
                 <Check className="h-4 w-4" aria-hidden="true" />
@@ -708,9 +709,9 @@ const ComposerBase: React.FC<ComposerProps> = ({
             </button>
           </div>
 
-          <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
+          <div className="hidden sm:flex mt-2 pt-2 border-t border-slate-100 dark:border-slate-800/80 items-center justify-between text-[11px] text-slate-400 dark:text-slate-500">
             <span className="truncate">{t.composer.pasteHint}</span>
-            <span className="hidden sm:inline font-mono shrink-0">{t.composer.dropLimitHint}</span>
+            <span className="font-mono shrink-0">{t.composer.dropLimitHint}</span>
           </div>
         </div>
       </div>

@@ -78,7 +78,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
       <div className="space-y-2 min-w-0 max-w-full">
         <div className="relative inline-block max-w-[min(22rem,100%)] overflow-hidden rounded-xl">
           {loading && !url ? (
-            <div className="h-44 w-60 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+            <div className="h-44 w-full min-w-[min(220px,62vw)] sm:w-60 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               <span>{t.media.loadingMedia}</span>
             </div>
@@ -109,7 +109,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
               />
             </button>
           ) : (
-            <div className="h-36 w-60 px-4 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500 dark:text-slate-400">
+            <div className="h-36 w-full min-w-[min(220px,62vw)] sm:w-60 px-4 rounded-xl bg-slate-100/80 dark:bg-slate-900/70 flex flex-col items-center justify-center gap-1.5 text-center text-xs text-slate-500 dark:text-slate-400">
               <ImageIcon className="h-5 w-5" aria-hidden="true" />
               <span>{t.media.mediaError}</span>
             </div>
@@ -144,7 +144,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
       <div className="space-y-2 min-w-0 max-w-full">
         <div className="relative overflow-hidden rounded-lg border border-slate-200/80 dark:border-slate-700/70 bg-slate-950 max-w-md">
           {loading && !url ? (
-            <div className="h-44 w-72 flex flex-col items-center justify-center gap-2 text-xs text-slate-300">
+            <div className="h-44 w-full min-w-[min(240px,66vw)] sm:w-72 flex flex-col items-center justify-center gap-2 text-xs text-slate-300">
               <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
               <span>{t.media.loadingMedia}</span>
             </div>
@@ -159,7 +159,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
               {t.media.videoUnsupported}
             </video>
           ) : (
-            <div className="h-36 w-72 px-4 flex flex-col items-center justify-center gap-1.5 text-xs text-slate-300">
+            <div className="h-36 w-full min-w-[min(240px,66vw)] sm:w-72 px-4 flex flex-col items-center justify-center gap-1.5 text-xs text-slate-300">
               <Film className="h-5 w-5" aria-hidden="true" />
               <span>{t.media.mediaError}</span>
             </div>
@@ -216,7 +216,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
 
   if (isAudio) {
     return (
-      <div className="space-y-2 min-w-[240px]">
+      <div className="space-y-2 w-full max-w-full min-w-[min(240px,65vw)] sm:min-w-[240px]">
         <div className="flex items-center gap-2 text-xs font-medium text-slate-700 dark:text-slate-200">
           <Music className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" aria-hidden="true" />
           <span className="truncate">{filename}</span>
@@ -235,7 +235,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
   if (isFile) {
     return (
       <div className="space-y-2 min-w-0 max-w-full">
-        <div className="rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/60 p-3 flex items-center gap-3 min-w-[230px] max-w-sm">
+        <div className="rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-slate-50/80 dark:bg-slate-900/60 p-2.5 sm:p-3 flex items-center gap-2.5 sm:gap-3 w-full max-w-sm sm:min-w-[230px]">
           <div className="h-10 w-10 rounded-lg bg-teal-600/10 text-teal-700 dark:bg-teal-400/10 dark:text-teal-300 flex items-center justify-center shrink-0">
             <FileText className="h-5 w-5" aria-hidden="true" />
           </div>

@@ -18,6 +18,7 @@ import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { formatKeyFingerprint, resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
+import { AppleInput, AppleTextarea } from '../common/AppleInput';
 
 const MAX_AVATAR_BYTES = 10 * 1024 * 1024;
 
@@ -196,18 +197,20 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
 
   return (
     <aside className="h-full w-full lg:w-80 bg-white dark:bg-[#111720] border-l border-slate-200/80 dark:border-slate-800/90 flex flex-col shrink-0">
-      <div className="h-16 px-4 border-b border-slate-200/80 dark:border-slate-800/90 flex items-center justify-between gap-2 shrink-0">
-        <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-          {t.inspector.title}
-        </h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label={t.common.close}
-          className="h-9 w-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
-        >
-          <X className="h-4 w-4" aria-hidden="true" />
-        </button>
+      <div className="pt-[env(safe-area-inset-top)] border-b border-slate-200/80 dark:border-slate-800/90 shrink-0">
+        <div className="h-14 sm:h-16 px-4 flex items-center justify-between gap-2">
+          <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+            {t.inspector.title}
+          </h2>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t.common.close}
+            className="h-10 w-10 sm:h-9 sm:w-9 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center"
+          >
+            <X className="h-4 w-4" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-6">
@@ -320,40 +323,25 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
             </div>
 
             {/* Room Name */}
-            <div className="space-y-1">
-              <label
-                htmlFor="room-settings-name"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                {t.roomSettings.nameLabel}
-              </label>
-              <input
-                id="room-settings-name"
-                type="text"
-                value={nameInput}
-                onChange={(e) => setNameInput(e.target.value)}
-                placeholder={t.roomSettings.namePlaceholder}
-                className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
-              />
-            </div>
+            <AppleInput
+              id="room-settings-name"
+              type="text"
+              compact
+              label={t.roomSettings.nameLabel}
+              value={nameInput}
+              onChange={(e) => setNameInput(e.target.value)}
+              placeholder={t.roomSettings.namePlaceholder}
+            />
 
             {/* Room Topic */}
-            <div className="space-y-1">
-              <label
-                htmlFor="room-settings-topic"
-                className="block text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                {t.roomSettings.topicLabel}
-              </label>
-              <textarea
-                id="room-settings-topic"
-                rows={3}
-                value={topicInput}
-                onChange={(e) => setTopicInput(e.target.value)}
-                placeholder={t.roomSettings.topicPlaceholder}
-                className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none resize-none"
-              />
-            </div>
+            <AppleTextarea
+              id="room-settings-topic"
+              rows={3}
+              label={t.roomSettings.topicLabel}
+              value={topicInput}
+              onChange={(e) => setTopicInput(e.target.value)}
+              placeholder={t.roomSettings.topicPlaceholder}
+            />
 
             {/* Join Rule */}
             <div className="space-y-1">
@@ -367,7 +355,7 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
                 id="room-settings-joinrule"
                 value={joinRuleInput}
                 onChange={(e) => setJoinRuleInput(e.target.value as RoomJoinRule)}
-                className="w-full h-9 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
+                className="w-full h-10 sm:h-9 rounded-xl sm:rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-900/70 px-3 sm:px-2.5 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               >
                 <option value="invite">{t.roomSettings.joinRuleInvite}</option>
                 <option value="public">{t.roomSettings.joinRulePublic}</option>
@@ -668,7 +656,7 @@ export const RoomInspector: React.FC<RoomInspectorProps> = ({
       </div>
 
       {/* Footer Leave Action */}
-      <div className="p-4 border-t border-slate-200/80 dark:border-slate-800/90">
+      <div className="px-4 pt-4 pb-[max(1rem,env(safe-area-inset-bottom))] border-t border-slate-200/80 dark:border-slate-800/90">
         {!confirmingLeave ? (
           <button
             type="button"

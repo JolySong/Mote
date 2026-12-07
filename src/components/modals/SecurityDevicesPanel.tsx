@@ -21,6 +21,7 @@ import type { CryptoDeviceSummary, KeyBackupInfo } from '../../types';
 import { useChat } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { EmojiIcon } from '../common/UnifiedEmoji';
+import { AppleInput } from '../common/AppleInput';
 
 function formatFingerprint(key?: string): string {
   if (!key) return '—';
@@ -551,14 +552,14 @@ export const SecurityDevicesPanel: React.FC = () => {
             <p className="text-[11px] leading-relaxed font-medium text-amber-900 dark:text-amber-200">
               {t.security.recoveryKeyNotice}
             </p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
               <code className="flex-1 rounded-lg bg-white dark:bg-slate-950 border border-amber-200 dark:border-amber-800/60 px-2.5 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 break-all select-all">
                 {generatedRecoveryKey}
               </code>
               <button
                 type="button"
                 onClick={() => void handleCopyRecoveryKey()}
-                className="h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium inline-flex items-center gap-1.5 shrink-0"
+                className="h-10 sm:h-9 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-medium inline-flex items-center justify-center gap-1.5 shrink-0"
               >
                 {copiedRecoveryKey ? (
                   <Check className="h-3.5 w-3.5" aria-hidden="true" />
@@ -592,20 +593,22 @@ export const SecurityDevicesPanel: React.FC = () => {
           </div>
 
           <div className="space-y-1.5">
-            <div className="flex items-center gap-2">
-              <input
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+              <AppleInput
                 type="text"
+                compact
+                monospace
+                containerClassName="flex-1 min-w-0"
                 value={restoreInput}
                 onChange={(e) => setRestoreInput(e.target.value)}
                 placeholder={t.security.restoreInputPlaceholder}
                 aria-label={t.security.restoreInputLabel}
-                className="flex-1 min-w-0 h-9 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 text-xs font-mono text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
               />
               <button
                 type="button"
                 disabled={!cryptoReady || restoring || !restoreInput.trim()}
                 onClick={() => void handleRestoreBackup()}
-                className="h-9 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-45 whitespace-nowrap inline-flex items-center gap-1.5"
+                className="h-10 px-3.5 rounded-[14px] border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 disabled:opacity-45 whitespace-nowrap inline-flex items-center justify-center gap-1.5"
               >
                 {restoring && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                 <span>{restoring ? t.security.restoring : t.security.restoreButton}</span>
@@ -691,7 +694,7 @@ export const SecurityDevicesPanel: React.FC = () => {
                   key={device.deviceId}
                   className="rounded-xl border border-slate-200/90 dark:border-slate-800 bg-white dark:bg-[#141B24] p-3 space-y-2"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
                     <div className="flex items-start gap-2.5 min-w-0 flex-1">
                       <div className="mt-0.5 h-8 w-8 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0">
                         {isMobileName ? (
@@ -703,29 +706,30 @@ export const SecurityDevicesPanel: React.FC = () => {
 
                       <div className="min-w-0 flex-1 space-y-1">
                         {isEditing ? (
-                          <div className="flex items-center gap-1.5">
-                            <input
+                          <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5">
+                            <AppleInput
                               type="text"
+                              compact
+                              containerClassName="flex-1 min-w-[160px]"
                               value={editingDeviceName}
                               onChange={(e) => setEditingDeviceName(e.target.value)}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter') void handleSaveRename(device.deviceId);
                                 if (e.key === 'Escape') setEditingDeviceId(null);
                               }}
-                              className="h-7 flex-1 min-w-0 rounded-md border border-teal-500 bg-white dark:bg-slate-900 px-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none"
                             />
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => void handleSaveRename(device.deviceId)}
-                              className="h-7 px-2.5 rounded-md bg-teal-700 text-white text-[11px] font-medium"
+                              className="h-9 px-3 rounded-xl bg-teal-700 text-white text-[11px] font-medium"
                             >
                               {t.security.saveDeviceName}
                             </button>
                             <button
                               type="button"
                               onClick={() => setEditingDeviceId(null)}
-                              className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500"
+                              className="h-9 px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-[11px] text-slate-500"
                             >
                               {t.common.cancel}
                             </button>
@@ -784,7 +788,7 @@ export const SecurityDevicesPanel: React.FC = () => {
                     </div>
 
                     {/* Device Row Actions */}
-                    <div className="flex flex-wrap items-center justify-end gap-1 shrink-0">
+                    <div className="flex flex-wrap items-center justify-start sm:justify-end gap-1.5 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800/80 shrink-0">
                       <button
                         type="button"
                         disabled={isBusy}
@@ -793,10 +797,10 @@ export const SecurityDevicesPanel: React.FC = () => {
                           setEditingDeviceName(device.displayName || device.deviceId);
                         }}
                         title={t.security.renameDevice}
-                        className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
+                        className="h-8 sm:h-7 px-2.5 sm:px-2 rounded-lg sm:rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 inline-flex items-center gap-1"
                       >
                         <Pencil className="h-3 w-3" aria-hidden="true" />
-                        <span className="hidden sm:inline">{t.security.renameDevice}</span>
+                        <span>{t.security.renameDevice}</span>
                       </button>
 
                       {!device.isCurrent && cryptoReady && (
@@ -805,7 +809,7 @@ export const SecurityDevicesPanel: React.FC = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleStartSas(device.deviceId)}
-                            className="h-7 px-2 rounded-md border border-teal-600/35 dark:border-teal-400/35 bg-teal-50/70 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-[11px] font-medium inline-flex items-center gap-1"
+                            className="h-8 sm:h-7 px-2.5 sm:px-2 rounded-lg sm:rounded-md border border-teal-600/35 dark:border-teal-400/35 bg-teal-50/70 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300 hover:bg-teal-100/70 dark:hover:bg-teal-900/40 text-[11px] font-medium inline-flex items-center gap-1"
                           >
                             <Sparkles className="h-3 w-3" aria-hidden="true" />
                             <span>{t.security.verifySasButton}</span>
@@ -815,7 +819,7 @@ export const SecurityDevicesPanel: React.FC = () => {
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleToggleTrust(device)}
-                            className="h-7 px-2 rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
+                            className="h-8 sm:h-7 px-2.5 sm:px-2 rounded-lg sm:rounded-md border border-slate-200 dark:border-slate-700 text-[11px] text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800"
                           >
                             {device.isVerified
                               ? t.security.untrustLocalButton
@@ -830,10 +834,10 @@ export const SecurityDevicesPanel: React.FC = () => {
                           disabled={isBusy}
                           onClick={() => void handleDeleteDevice(device.deviceId)}
                           title={t.security.signOutDeviceButton}
-                          className="h-7 px-2 rounded-md border border-rose-200 dark:border-rose-900/70 text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1"
+                          className="h-8 sm:h-7 px-2.5 sm:px-2 rounded-lg sm:rounded-md border border-rose-200 dark:border-rose-900/70 text-[11px] text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 inline-flex items-center gap-1"
                         >
                           <Trash2 className="h-3 w-3" aria-hidden="true" />
-                          <span className="hidden sm:inline">{t.security.signOutDeviceButton}</span>
+                          <span>{t.security.signOutDeviceButton}</span>
                         </button>
                       )}
                     </div>
@@ -847,9 +851,11 @@ export const SecurityDevicesPanel: React.FC = () => {
                           deviceId: device.deviceId,
                         })}
                       </p>
-                      <div className="flex items-center gap-2">
-                        <input
+                      <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                        <AppleInput
                           type="password"
+                          compact
+                          containerClassName="flex-1 min-w-[180px]"
                           value={deletePassword}
                           onChange={(e) => setDeletePassword(e.target.value)}
                           onKeyDown={(e) => {
@@ -858,13 +864,12 @@ export const SecurityDevicesPanel: React.FC = () => {
                             }
                           }}
                           placeholder={t.security.deletePasswordPlaceholder}
-                          className="h-8 flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 text-xs text-slate-900 dark:text-slate-100 focus:border-rose-500 focus:outline-none"
                         />
                         <button
                           type="button"
                           disabled={isBusy || !deletePassword}
                           onClick={() => void handleDeleteDevice(device.deviceId, deletePassword)}
-                          className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium disabled:opacity-45"
+                          className="h-10 px-3.5 rounded-[14px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-medium disabled:opacity-45 whitespace-nowrap"
                         >
                           {t.security.confirmDeleteDevice}
                         </button>
@@ -874,7 +879,7 @@ export const SecurityDevicesPanel: React.FC = () => {
                             setDeletePasswordDeviceId(null);
                             setDeletePassword('');
                           }}
-                          className="h-8 px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs text-slate-500"
+                          className="h-10 px-3 rounded-[14px] border border-slate-200 dark:border-slate-700 text-xs text-slate-500"
                         >
                           {t.common.cancel}
                         </button>
