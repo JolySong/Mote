@@ -181,6 +181,11 @@ export interface TranslationDictionary {
     typingTwo: string;
     typingMany: string;
     messageRedacted: string;
+    redactedByOtherToast: string;
+    redactedByMemberToast: string;
+    redactedInRoomOtherToast: string;
+    redactedInRoomMemberToast: string;
+    redactedBySelfToast: string;
     encryptedFallbackTitle: string;
     encryptedFallbackDesc: string;
     encryptedAlgorithmLabel: string;
@@ -644,6 +649,11 @@ export const zhCN: TranslationDictionary = {
     typingTwo: '{name1} 和 {name2} 正在输入…',
     typingMany: '{name1}、{name2} 等 {count} 人正在输入…',
     messageRedacted: '此消息已被撤回',
+    redactedByOtherToast: '对方已撤回一条消息',
+    redactedByMemberToast: '{name} 已撤回一条消息',
+    redactedInRoomOtherToast: '{room} · 对方已撤回一条消息',
+    redactedInRoomMemberToast: '{room} · {name} 已撤回一条消息',
+    redactedBySelfToast: '已撤回该消息',
     encryptedFallbackTitle: '暂无法解密此加密消息',
     encryptedFallbackDesc: '本设备尚未收到该条消息的 Megolm 历史密钥（例如在当前浏览器登录前发送）。若发件端或你已登录的其他设备补发密钥，消息将自动解密显示。',
     encryptedAlgorithmLabel: '算法',

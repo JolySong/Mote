@@ -61,17 +61,7 @@ export function timelineEventToChatMessage(
   decryptedEvents?: DecryptedEventLookup,
 ): ChatMessage | null {
   if (ev.unsigned?.redacted_because) {
-    return {
-      id: ev.event_id,
-      txnId: ev.unsigned?.transaction_id,
-      roomId,
-      senderId: ev.sender,
-      timestamp: ev.origin_server_ts || Date.now(),
-      type: 'redacted',
-      msgtype: 'm.notice',
-      body: '',
-      status: 'sent',
-    };
+    return null;
   }
 
   let effectiveEvent = ev;
@@ -376,21 +366,24 @@ export function applyRelationsAndRedactions(
   };
 
   if (redactedEventIds.size > 0) {
+    const hasRemovedMessage = result.some((msg) => redactedEventIds.has(msg.id));
+    if (hasRemovedMessage) {
+      const filtered: ChatMessage[] = [];
+      for (const msg of result) {
+        if (redactedEventIds.has(msg.id)) {
+          if (msg.localPreviewUrl) {
+            URL.revokeObjectURL(msg.localPreviewUrl);
+          }
+          continue;
+        }
+        filtered.push(msg);
+      }
+      result = filtered;
+    }
+
     for (let i = 0; i < result.length; i++) {
       const msg = result[i];
-      if (redactedEventIds.has(msg.id) && msg.type !== 'redacted') {
-        ensureMutable()[i] = {
-          ...msg,
-          type: 'redacted',
-          body: '',
-          mxcUrl: undefined,
-          encryptedFile: undefined,
-          mediaInfo: undefined,
-          reactions: undefined,
-        };
-        continue;
-      }
-      // Also check if any redacted event was a reaction on this message
+      // Check if any redacted event was a reaction on this message
       if (msg.reactions) {
         let reactionChanged = false;
         const nextReactions: NonNullable<ChatMessage['reactions']> = {};

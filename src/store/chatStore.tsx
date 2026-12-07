@@ -385,6 +385,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const joinedMembersCacheRef = useRef<Map<string, string[]>>(new Map());
   const directRoomIdsRef = useRef<Set<string>>(new Set());
   const lastReadSentRef = useRef<Record<string, string>>({});
+  const notifiedRedactionIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     roomsRef.current = rooms;
@@ -541,7 +542,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           setPersonalNotesRoomId(cached.personalNotesRoomId);
         }
         if (Object.keys(cached.rooms).length > 0) {
-          setRooms(cached.rooms);
+          const sanitizedRooms: Record<string, ChatRoom> = {};
+          for (const [rid, room] of Object.entries(cached.rooms)) {
+            const hasRedacted = room.messages.some((m) => m.type === 'redacted');
+            sanitizedRooms[rid] = hasRedacted
+              ? { ...room, messages: room.messages.filter((m) => m.type !== 'redacted') }
+              : room;
+          }
+          setRooms(sanitizedRooms);
         }
         // Immediately render cached workspace while verifying token in background
         setSession(saved);
@@ -832,6 +840,65 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           mergeOptions,
         ),
       );
+
+      // Show a brief transient notice when another user withdraws a live message before destroying it
+      if (!isInitialSync && res.rooms?.join) {
+        if (notifiedRedactionIdsRef.current.size > 400) {
+          notifiedRedactionIdsRef.current.clear();
+        }
+        const curT = tRef.current;
+        for (const [roomId, joined] of Object.entries(res.rooms.join)) {
+          const prevRoom = prevSnapshot[roomId];
+          if (!prevRoom) continue;
+
+          for (const ev of joined.timeline?.events || []) {
+            if (ev.type !== 'm.room.redaction') continue;
+            const targetId =
+              (ev as unknown as { redacts?: string }).redacts ||
+              (typeof ev.content?.redacts === 'string' ? ev.content.redacts : undefined);
+            if (!targetId || notifiedRedactionIdsRef.current.has(targetId)) continue;
+
+            // Only treat as a message withdrawal if targetId matched an existing message (not an emoji reaction)
+            const targetMsg = prevRoom.messages.find(
+              (m) => m.id === targetId && m.type !== 'redacted',
+            );
+            if (!targetMsg) continue;
+
+            notifiedRedactionIdsRef.current.add(targetId);
+
+            setReplyToMessage((cur) => (cur?.id === targetId ? null : cur));
+            setEditingMessage((cur) => (cur?.id === targetId ? null : cur));
+
+            if (ev.sender !== session.userId) {
+              const senderName =
+                prevRoom.members[ev.sender]?.displayName || formatMatrixLocalpart(ev.sender);
+              const isActive = activeRoomIdRef.current === roomId;
+              const isPairRoom = Boolean(prevRoom.isDirect) || prevRoom.memberCount <= 2;
+
+              if (isActive) {
+                pushToast(
+                  'info',
+                  isPairRoom
+                    ? curT.chat.redactedByOtherToast
+                    : interpolate(curT.chat.redactedByMemberToast, { name: senderName }),
+                );
+              } else {
+                const roomName =
+                  prevRoom.name || prevRoom.canonicalAlias || curT.common.unnamedRoom;
+                pushToast(
+                  'info',
+                  isPairRoom
+                    ? interpolate(curT.chat.redactedInRoomOtherToast, { room: roomName })
+                    : interpolate(curT.chat.redactedInRoomMemberToast, {
+                        room: roomName,
+                        name: senderName,
+                      }),
+                );
+              }
+            }
+          }
+        }
+      }
 
       // Fire cross-platform desktop notifications only from leader tab to prevent duplicate popups
       if (
@@ -1546,29 +1613,55 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (roomId: string, targetEventId: string, reason?: string) => {
       if (!session) return;
       const txnId = createTxnId();
+      const removedMsg = roomsRef.current[roomId]?.messages.find((m) => m.id === targetEventId);
 
-      // Optimistic local redaction
-      updateRoomMessage(
-        roomId,
-        (m) => m.id === targetEventId,
-        (m) => ({
-          ...m,
-          type: 'redacted',
-          body: '',
-          mxcUrl: undefined,
-          encryptedFile: undefined,
-          mediaInfo: undefined,
-          reactions: undefined,
-        }),
-      );
+      notifiedRedactionIdsRef.current.add(targetEventId);
+      setReplyToMessage((cur) => (cur?.id === targetEventId ? null : cur));
+      setEditingMessage((cur) => (cur?.id === targetEventId ? null : cur));
+
+      // Optimistically destroy message immediately without keeping a permanent tombstone
+      setRooms((prev) => {
+        const room = prev[roomId];
+        if (!room) return prev;
+        const nextMessages = room.messages.filter((m) => m.id !== targetEventId);
+        if (nextMessages.length === room.messages.length) return prev;
+        if (removedMsg?.localPreviewUrl) {
+          URL.revokeObjectURL(removedMsg.localPreviewUrl);
+        }
+        return {
+          ...prev,
+          [roomId]: {
+            ...room,
+            messages: nextMessages,
+          },
+        };
+      });
 
       try {
         await redactRoomEvent(session, roomId, targetEventId, txnId, reason);
+        pushToast('info', tRef.current.chat.redactedBySelfToast);
       } catch (err) {
+        notifiedRedactionIdsRef.current.delete(targetEventId);
+        if (removedMsg) {
+          setRooms((prev) => {
+            const room = prev[roomId];
+            if (!room || room.messages.some((m) => m.id === removedMsg.id)) return prev;
+            const restored = [...room.messages, removedMsg].sort(
+              (a, b) => a.timestamp - b.timestamp,
+            );
+            return {
+              ...prev,
+              [roomId]: {
+                ...room,
+                messages: restored,
+              },
+            };
+          });
+        }
         pushToast('error', err instanceof Error ? err.message : 'Failed to redact message');
       }
     },
-    [session, updateRoomMessage, pushToast],
+    [session, pushToast],
   );
 
   const toggleReaction = useCallback(
