@@ -96,6 +96,8 @@ export interface TranslationDictionary {
     homeserverLabel: string;
     usernameLabel: string;
     usernamePlaceholder: string;
+    displayNameLabel: string;
+    displayNamePlaceholder: string;
     matrixIdPreview: string;
     passwordLabel: string;
     passwordPlaceholder: string;
@@ -303,6 +305,7 @@ export interface TranslationDictionary {
     displayNameLabel: string;
     displayNamePlaceholder: string;
     usernameLockedHint: string;
+    nicknameHint: string;
     matrixIdLabel: string;
     homeserverLabel: string;
     deviceIdLabel: string;
@@ -555,7 +558,9 @@ export const zhCN: TranslationDictionary = {
     subtitle: '填写用户名与密码，注册后自动登录',
     homeserverLabel: 'Homeserver 地址或域名',
     usernameLabel: '用户名',
-    usernamePlaceholder: '小写字母、数字及 . _ -',
+    usernamePlaceholder: '英文字母（支持大小写）、数字及 . _ -',
+    displayNameLabel: '昵称（可选）',
+    displayNamePlaceholder: '对外展示的昵称，支持大小写与中文',
     matrixIdPreview: '将创建的 Matrix ID',
     passwordLabel: '密码',
     passwordPlaceholder: '至少 6 位字符',
@@ -572,7 +577,7 @@ export const zhCN: TranslationDictionary = {
     submitButton: '注册并登录',
     submitting: '正在创建账号…',
     errorEmptyUsername: '请输入用户名。',
-    errorInvalidUsername: '用户名仅支持小写字母、数字及 . _ = - / 字符。',
+    errorInvalidUsername: '用户名仅支持英文字母（大小写均可）、数字及 . _ = - / 字符。',
     errorPasswordTooShort: '密码长度至少为 6 位。',
     errorPasswordMismatch: '两次输入的密码不一致。',
     errorTokenRequired: '该 Homeserver 要求填写有效的注册令牌才能完成注册。',
@@ -753,16 +758,17 @@ export const zhCN: TranslationDictionary = {
     subtitle: '管理你在当前 Continuwuity 节点的个人资料、界面外观、字体大小与通知偏好。',
     openSettings: '打开个人中心',
     basicInfoSection: '基础信息',
-    basicInfoHint: '头像保存后将同步到你的 Matrix 账号，用户名不支持修改。',
+    basicInfoHint: '头像与昵称保存后将同步到你的 Matrix 账号，昵称支持大小写且可随时修改。',
     preferencesSection: '界面偏好',
     preferencesHint: '语言、外观、字体大小与通知设置会立即生效并保存在本地。',
     avatarLabel: '个人头像',
     uploadAvatar: '选择新头像',
     removeAvatar: '移除头像',
     avatarHint: '支持 PNG、JPG、WebP、GIF，大小不超过 10 MB',
-    displayNameLabel: '用户名',
-    displayNamePlaceholder: '输入对外展示的昵称',
+    displayNameLabel: '昵称',
+    displayNamePlaceholder: '输入对外展示的昵称（支持大小写、中文、数字）',
     usernameLockedHint: '不支持修改',
+    nicknameHint: '支持大小写，可随时修改',
     matrixIdLabel: 'Matrix ID',
     homeserverLabel: '当前节点',
     deviceIdLabel: '设备 ID',

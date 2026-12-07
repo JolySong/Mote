@@ -28,6 +28,7 @@ export const RegisterModal: React.FC<RegisterModalProps> = ({
   const { t } = useI18n();
 
   const [username, setUsername] = useState('');
+  const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [registrationToken, setRegistrationToken] = useState('');
@@ -81,7 +82,8 @@ export const RegisterModal: React.FC<RegisterModalProps> = ({
     e.preventDefault();
     setErrorMessage(null);
 
-    const cleanUsername = username.trim().toLowerCase();
+    const rawUsername = username.trim();
+    const cleanUsername = rawUsername.toLowerCase();
 
     if (!cleanUsername) {
       setErrorMessage(t.register.errorEmptyUsername);
@@ -104,11 +106,15 @@ export const RegisterModal: React.FC<RegisterModalProps> = ({
       return;
     }
 
+    const initialDisplayName =
+      displayName.trim() || (rawUsername !== cleanUsername ? rawUsername : undefined);
+
     setSubmitting(true);
     try {
       await registerAndSignIn(DEFAULT_HOMESERVER, {
         username: cleanUsername,
         password,
+        displayName: initialDisplayName,
         registrationToken: registrationToken.trim() || undefined,
       });
       onClose();
@@ -197,6 +203,25 @@ export const RegisterModal: React.FC<RegisterModalProps> = ({
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               placeholder={t.register.usernamePlaceholder}
+              className="w-full h-11 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-100/75 dark:bg-white/[0.06] px-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-white/[0.09] focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-4 focus:ring-teal-600/12 transition-colors"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label
+              htmlFor="register-displayname-input"
+              className="block text-xs font-medium text-slate-600 dark:text-slate-300 px-0.5"
+            >
+              {t.register.displayNameLabel}
+            </label>
+            <input
+              id="register-displayname-input"
+              type="text"
+              maxLength={64}
+              autoComplete="nickname"
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              placeholder={t.register.displayNamePlaceholder}
               className="w-full h-11 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-slate-100/75 dark:bg-white/[0.06] px-4 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:bg-white dark:focus:bg-white/[0.09] focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-4 focus:ring-teal-600/12 transition-colors"
             />
           </div>

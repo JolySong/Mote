@@ -7,7 +7,7 @@ import {
   Check,
   Download,
   Loader2,
-  Lock,
+  Pencil,
   Pipette,
   ShieldCheck,
   Trash2,
@@ -57,6 +57,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [activeTab, setActiveTab] = useState<'general' | 'security'>(initialTab);
+  const [displayName, setDisplayName] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [removeAvatar, setRemoveAvatar] = useState(false);
@@ -68,6 +69,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   useEffect(() => {
     if (!open || !session) return;
     setActiveTab(initialTab);
+    setDisplayName(session.displayName || formatMatrixLocalpart(session.userId));
     setSelectedFile(null);
     setRemoveAvatar(false);
     setUploadProgress(null);
@@ -125,15 +127,23 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
     setRemoveAvatar(true);
   };
 
+  const initialDisplayName = session.displayName || formatMatrixLocalpart(session.userId);
+  const trimmedDisplayName = displayName.trim();
+  const hasNameChanges =
+    trimmedDisplayName.length > 0 && trimmedDisplayName !== initialDisplayName.trim();
+  const hasAvatarChanges = Boolean(selectedFile || (removeAvatar && session.avatarMxcUrl));
+  const hasAnyChanges = hasNameChanges || hasAvatarChanges;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFile && !(removeAvatar && session.avatarMxcUrl)) return;
+    if (!hasAnyChanges) return;
     setError(null);
     setSaving(true);
     setUploadProgress(selectedFile ? 1 : null);
 
     try {
       await updateMyProfile({
+        displayName: hasNameChanges ? trimmedDisplayName : undefined,
         avatarFile: selectedFile,
         removeAvatar,
         onUploadProgress: (pct) => setUploadProgress(pct),
@@ -188,9 +198,8 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
         ? t.notifications.windowsOsHint
         : t.notifications.genericOsHint;
 
-  const currentUsername = session.displayName || formatMatrixLocalpart(session.userId);
+  const currentUsername = trimmedDisplayName || initialDisplayName;
   const hasCurrentAvatar = Boolean(!removeAvatar && (previewUrl || session.avatarMxcUrl));
-  const hasAvatarChanges = Boolean(selectedFile || (removeAvatar && session.avatarMxcUrl));
   const activeFontOption =
     FONT_SIZE_OPTIONS.find((item) => item.id === fontSize) || FONT_SIZE_OPTIONS[1];
 
@@ -353,7 +362,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                   )}
                 </div>
 
-                {/* Username (Read-only) */}
+                {/* Nickname (Editable, Case-sensitive) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
                     <label
@@ -363,17 +372,19 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
                       {t.profile.displayNameLabel}
                     </label>
                     <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 dark:text-slate-500">
-                      <Lock className="h-3 w-3" aria-hidden="true" />
-                      <span>{t.profile.usernameLockedHint}</span>
+                      <Pencil className="h-3 w-3" aria-hidden="true" />
+                      <span>{t.profile.nicknameHint}</span>
                     </span>
                   </div>
                   <input
                     id="profile-displayname-input"
                     type="text"
-                    value={currentUsername}
-                    readOnly
-                    disabled
-                    className="w-full h-10 rounded-xl border border-slate-200/90 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/50 px-3.5 text-sm text-slate-500 dark:text-slate-400 cursor-not-allowed select-all"
+                    maxLength={64}
+                    disabled={saving}
+                    value={displayName}
+                    onChange={(e) => setDisplayName(e.target.value)}
+                    placeholder={t.profile.displayNamePlaceholder}
+                    className="w-full h-10 rounded-xl border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-slate-900/80 px-3.5 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none focus:ring-2 focus:ring-teal-600/15 transition-colors disabled:opacity-50"
                   />
                 </div>
 
@@ -686,7 +697,7 @@ export const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={saving || !hasAvatarChanges}
+              disabled={saving || !hasAnyChanges}
               className="h-10 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-45 disabled:cursor-not-allowed inline-flex items-center gap-2 whitespace-nowrap transition-colors"
             >
               {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}

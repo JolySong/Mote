@@ -220,7 +220,7 @@ interface ChatContextValue {
   signInWithToken: (serverInput: string, accessToken: string) => Promise<void>;
   registerAndSignIn: (
     serverInput: string,
-    params: { username: string; password: string; registrationToken?: string },
+    params: { username: string; password: string; displayName?: string; registrationToken?: string },
   ) => Promise<void>;
   signOut: () => Promise<void>;
   reconnectSync: () => void;
@@ -1197,7 +1197,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const registerAndSignIn = useCallback(
     async (
       serverInput: string,
-      params: { username: string; password: string; registrationToken?: string },
+      params: { username: string; password: string; displayName?: string; registrationToken?: string },
     ) => {
       const discovered = await discoverHomeserver(serverInput);
       const regRes = await registerUser(discovered.baseUrl, params);
@@ -1211,12 +1211,24 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         supportsAuthenticatedMedia: discovered.supportsAuthenticatedMedia,
       };
 
-      try {
-        const profile = await fetchUserProfile(newSession, newSession.userId);
-        newSession.displayName = profile.displayname;
-        newSession.avatarMxcUrl = profile.avatar_url;
-      } catch {
-        // Optional profile lookup
+      const initialDisplayName = params.displayName?.trim();
+      if (initialDisplayName) {
+        try {
+          await updateUserDisplayName(newSession, initialDisplayName);
+          newSession.displayName = initialDisplayName;
+        } catch {
+          // Optional initial display name sync
+        }
+      }
+
+      if (!newSession.displayName) {
+        try {
+          const profile = await fetchUserProfile(newSession, newSession.userId);
+          newSession.displayName = profile.displayname;
+          newSession.avatarMxcUrl = profile.avatar_url;
+        } catch {
+          // Optional profile lookup
+        }
       }
 
       saveSession(newSession);
@@ -2398,7 +2410,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 ...room.members,
                 [session.userId]: {
                   ...selfMember,
-                  displayName: nextDisplayName || selfMember.displayName,
+                  displayName: nextDisplayName || formatMatrixLocalpart(session.userId),
                   avatarMxcUrl: nextAvatarMxc,
                 },
               },
