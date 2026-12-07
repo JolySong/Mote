@@ -1,7 +1,9 @@
 import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  CirclePlus,
   CornerUpLeft,
+  Keyboard,
   Paperclip,
   Pencil,
   SendHorizontal,
@@ -155,6 +157,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
+    if (!text) return;
     el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [text]);
 
@@ -271,6 +274,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
   const handleInsertEmoji = useCallback(
     (emoji: string) => {
       const el = textareaRef.current;
+      const shouldRefocus = window.matchMedia('(pointer: fine)').matches;
       setText((prev) => {
         const start = el?.selectionStart ?? prev.length;
         const end = el?.selectionEnd ?? prev.length;
@@ -278,7 +282,9 @@ const ComposerBase: React.FC<ComposerProps> = ({
         const nextCursor = start + emoji.length;
         window.requestAnimationFrame(() => {
           if (!textareaRef.current) return;
-          textareaRef.current.focus();
+          if (shouldRefocus) {
+            textareaRef.current.focus();
+          }
           textareaRef.current.setSelectionRange(nextCursor, nextCursor);
         });
         return next;
@@ -454,7 +460,11 @@ const ComposerBase: React.FC<ComposerProps> = ({
           : t.composer.placeholder;
 
   return (
-    <div className="px-2.5 sm:px-6 lg:px-8 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 pt-1 shrink-0">
+    <div
+      className={`shrink-0 bg-[#F7F7F7] dark:bg-[#111720] border-t border-slate-200/85 dark:border-slate-800/90 px-2.5 pt-2 ${
+        emojiPickerOpen ? 'pb-0' : 'pb-[max(0.5rem,env(safe-area-inset-bottom))]'
+      } sm:bg-transparent sm:dark:bg-transparent sm:border-t-0 sm:px-6 lg:px-8 sm:pb-4 sm:pt-1`}
+    >
       <div className="relative max-w-4xl mx-auto">
         {/* @ Mention Autocomplete Popover */}
         {isMentionMenuOpen && (
@@ -518,23 +528,13 @@ const ComposerBase: React.FC<ComposerProps> = ({
           </div>
         )}
 
-        {/* Lazy-loaded Full Unicode Emoji Picker Popover */}
-        {emojiPickerOpen && (
-          <Suspense fallback={null}>
-            <EmojiPickerPopover
-              onSelect={handleInsertEmoji}
-              onClose={handleCloseEmojiPicker}
-            />
-          </Suspense>
-        )}
-
-        <div className="rounded-2xl bg-white dark:bg-[#141B24] border border-slate-200/90 dark:border-slate-800 p-2 sm:p-3 shadow-xs">
+        <div className="sm:rounded-2xl sm:bg-white sm:dark:bg-[#141B24] sm:border sm:border-slate-200/90 sm:dark:border-slate-800 sm:p-3 sm:shadow-xs">
           {/* Editing Context Strip */}
           {editingMessage && (
-            <div className="mb-2.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/35 border border-amber-200/80 dark:border-amber-800/70 px-3 py-2 flex items-start justify-between gap-3">
+            <div className="mb-2 sm:mb-2.5 rounded-lg sm:rounded-xl bg-amber-50/95 dark:bg-amber-950/40 border border-amber-200/80 dark:border-amber-800/70 px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5">
               <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-amber-800 dark:text-amber-300">
-                  <Pencil className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-amber-800 dark:text-amber-300">
+                  <Pencil className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />
                   <span>{t.composer.editingBanner}</span>
                 </div>
                 <p className="text-xs text-slate-600 dark:text-slate-300 truncate">
@@ -554,11 +554,11 @@ const ComposerBase: React.FC<ComposerProps> = ({
 
           {/* Reply Context Strip */}
           {!editingMessage && replyToMessage && (
-            <div className="mb-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-700/80 px-3 py-2 flex items-start justify-between gap-3">
-              <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 text-xs font-medium text-teal-700 dark:text-teal-300">
-                  <CornerUpLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                  <span>
+            <div className="mb-2 sm:mb-2.5 rounded-lg sm:rounded-xl bg-slate-200/70 dark:bg-slate-800/80 sm:bg-slate-50 sm:dark:bg-slate-900/70 sm:border sm:border-slate-200/80 sm:dark:border-slate-700/80 px-2.5 py-1.5 sm:px-3 sm:py-2 flex items-center justify-between gap-2.5">
+              <div className="min-w-0 flex-1 space-y-0.5">
+                <div className="flex items-center gap-1.5 text-[11px] sm:text-xs font-medium text-teal-700 dark:text-teal-300">
+                  <CornerUpLeft className="h-3 w-3 sm:h-3.5 sm:w-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">
                     {t.chat.replyingTo} {replySenderName}
                   </span>
                 </div>
@@ -572,9 +572,9 @@ const ComposerBase: React.FC<ComposerProps> = ({
                 type="button"
                 onClick={() => setReplyToMessage(null)}
                 aria-label={t.common.cancel}
-                className="h-7 w-7 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-800 flex items-center justify-center shrink-0"
+                className="h-7 w-7 rounded-full sm:rounded-md text-slate-500 sm:text-slate-400 hover:text-slate-700 hover:bg-slate-300/60 sm:hover:bg-slate-200/70 dark:hover:text-slate-100 dark:hover:bg-slate-700 flex items-center justify-center shrink-0"
               >
-                <X className="h-4 w-4" aria-hidden="true" />
+                <X className="h-3.5 w-3.5 sm:h-4 sm:w-4" aria-hidden="true" />
               </button>
             </div>
           )}
@@ -586,36 +586,39 @@ const ComposerBase: React.FC<ComposerProps> = ({
               compressImages={compressImages}
               onToggleCompressImages={() => setCompressImages((v) => !v)}
               onRemove={onRemoveAttachment}
+              onAddMore={() => fileInputRef.current?.click()}
             />
           )}
 
-          {/* Input Row */}
-          <div className="flex items-end gap-1.5 sm:gap-2">
-            {!editingMessage && (
-              <>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  className="hidden"
-                  onChange={(e) => {
-                    if (e.target.files && e.target.files.length > 0) {
-                      onAddFiles(e.target.files);
-                      e.target.value = '';
-                    }
-                  }}
-                />
+          {/* Hidden File Input (Shared by Mobile & Desktop) */}
+          {!editingMessage && (
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              className="hidden"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  onAddFiles(e.target.files);
+                  e.target.value = '';
+                }
+              }}
+            />
+          )}
 
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  title={t.composer.attachFiles}
-                  aria-label={t.composer.attachFiles}
-                  className="h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors shrink-0"
-                >
-                  <Paperclip className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </>
+          {/* Input Row — WeChat Dock on Mobile, Card Row on Desktop */}
+          <div className="flex items-end gap-2">
+            {/* Desktop Left Attach + Emoji Buttons */}
+            {!editingMessage && (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                title={t.composer.attachFiles}
+                aria-label={t.composer.attachFiles}
+                className="hidden sm:flex h-10 w-10 rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 items-center justify-center transition-colors shrink-0"
+              >
+                <Paperclip className="h-4 w-4" aria-hidden="true" />
+              </button>
             )}
 
             <button
@@ -625,7 +628,7 @@ const ComposerBase: React.FC<ComposerProps> = ({
               title={t.composer.emojiTrigger}
               aria-label={t.composer.emojiTrigger}
               aria-pressed={emojiPickerOpen}
-              className={`h-10 w-10 rounded-xl border flex items-center justify-center transition-colors shrink-0 ${
+              className={`hidden sm:flex h-10 w-10 rounded-xl border items-center justify-center transition-colors shrink-0 ${
                 emojiPickerOpen
                   ? 'border-teal-600/45 dark:border-teal-400/45 bg-teal-50 dark:bg-teal-950/40 text-teal-700 dark:text-teal-300'
                   : 'border-slate-200 dark:border-slate-700/80 bg-slate-50/70 dark:bg-slate-900/70 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
@@ -634,78 +637,139 @@ const ComposerBase: React.FC<ComposerProps> = ({
               <Smile className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            <textarea
-              ref={textareaRef}
-              rows={1}
-              value={text}
-              onCompositionStart={() => {
-                isComposingRef.current = true;
-              }}
-              onCompositionEnd={(e) => {
-                isComposingRef.current = false;
-                lastCompositionEndRef.current = performance.now();
-                const target = e.currentTarget;
-                syncMentionFromCursor(
-                  target.value,
-                  target.selectionStart ?? target.value.length,
-                );
-              }}
-              onChange={(e) => {
-                const nextVal = e.target.value;
-                const cursor = e.target.selectionStart ?? nextVal.length;
-                setText(nextVal);
-                if (!isComposingRef.current) {
-                  syncMentionFromCursor(nextVal, cursor);
-                }
-                if (isPersonalNotes || editingMessage) return;
-                if (nextVal.trim()) {
-                  notifyTyping();
-                } else {
-                  stopTyping();
-                }
-              }}
-              onClick={(e) => {
-                const target = e.currentTarget;
-                syncMentionFromCursor(target.value, target.selectionStart ?? target.value.length);
-              }}
-              onKeyUp={(e) => {
-                if (
-                  e.key === 'ArrowLeft' ||
-                  e.key === 'ArrowRight' ||
-                  e.key === 'Home' ||
-                  e.key === 'End'
-                ) {
+            {/* Textarea Wrapper (White Rounded Box on Mobile like WeChat, Seamless on Desktop) */}
+            <div className="flex-1 min-w-0 rounded-[10px] bg-white dark:bg-[#1A222E] px-3 py-[7px] shadow-[0_0.5px_1.5px_rgba(15,23,42,0.06)] dark:shadow-none sm:rounded-none sm:bg-transparent sm:dark:bg-transparent sm:p-0 sm:shadow-none flex items-center">
+              <textarea
+                ref={textareaRef}
+                rows={1}
+                value={text}
+                onFocus={() => {
+                  if (emojiPickerOpen && window.innerWidth < 640) {
+                    setEmojiPickerOpen(false);
+                  }
+                }}
+                onCompositionStart={() => {
+                  isComposingRef.current = true;
+                }}
+                onCompositionEnd={(e) => {
+                  isComposingRef.current = false;
+                  lastCompositionEndRef.current = performance.now();
                   const target = e.currentTarget;
                   syncMentionFromCursor(
                     target.value,
                     target.selectionStart ?? target.value.length,
                   );
-                }
-              }}
-              onBlur={() => {
-                setActiveMention(null);
-              }}
-              onKeyDown={handleKeyDown}
-              onPaste={editingMessage ? undefined : onPaste}
-              placeholder={placeholderText}
-              className="flex-1 min-w-0 resize-none bg-transparent py-2 px-1 sm:px-1.5 text-[16px] sm:text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none max-h-40"
-            />
+                }}
+                onChange={(e) => {
+                  const nextVal = e.target.value;
+                  const cursor = e.target.selectionStart ?? nextVal.length;
+                  setText(nextVal);
+                  if (!isComposingRef.current) {
+                    syncMentionFromCursor(nextVal, cursor);
+                  }
+                  if (isPersonalNotes || editingMessage) return;
+                  if (nextVal.trim()) {
+                    notifyTyping();
+                  } else {
+                    stopTyping();
+                  }
+                }}
+                onClick={(e) => {
+                  const target = e.currentTarget;
+                  syncMentionFromCursor(target.value, target.selectionStart ?? target.value.length);
+                }}
+                onKeyUp={(e) => {
+                  if (
+                    e.key === 'ArrowLeft' ||
+                    e.key === 'ArrowRight' ||
+                    e.key === 'Home' ||
+                    e.key === 'End'
+                  ) {
+                    const target = e.currentTarget;
+                    syncMentionFromCursor(
+                      target.value,
+                      target.selectionStart ?? target.value.length,
+                    );
+                  }
+                }}
+                onBlur={() => {
+                  setActiveMention(null);
+                }}
+                onKeyDown={handleKeyDown}
+                onPaste={editingMessage ? undefined : onPaste}
+                aria-label={placeholderText}
+                className="w-full min-w-0 resize-none bg-transparent py-0 sm:py-2 px-0 sm:px-1.5 text-[16px] sm:text-[length:var(--chat-font-size,14.5px)] leading-[1.45] sm:leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none max-h-32 sm:max-h-40"
+              />
+            </div>
 
+            {/* Mobile WeChat-Style Right Actions: Emoji/Keyboard + Contextual Plus/Send */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex sm:hidden items-center gap-1.5 shrink-0 pb-[1px]"
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  if (emojiPickerOpen) {
+                    setEmojiPickerOpen(false);
+                    textareaRef.current?.focus();
+                  } else {
+                    textareaRef.current?.blur();
+                    setEmojiPickerOpen(true);
+                  }
+                }}
+                title={t.composer.emojiTrigger}
+                aria-label={t.composer.emojiTrigger}
+                aria-pressed={emojiPickerOpen}
+                className={`h-9 w-9 rounded-full flex items-center justify-center transition-colors ${
+                  emojiPickerOpen
+                    ? 'text-teal-700 dark:text-teal-300 bg-teal-600/10 dark:bg-teal-400/15'
+                    : 'text-slate-700 dark:text-slate-200 active:bg-slate-200/80 dark:active:bg-slate-800'
+                }`}
+              >
+                {emojiPickerOpen ? (
+                  <Keyboard className="h-[22px] w-[22px] stroke-[1.75]" aria-hidden="true" />
+                ) : (
+                  <Smile className="h-[23px] w-[23px] stroke-[1.75]" aria-hidden="true" />
+                )}
+              </button>
+
+              {canSend || editingMessage ? (
+                <button
+                  type="button"
+                  disabled={!canSend}
+                  onClick={() => void handleSend()}
+                  className="h-9 px-3.5 rounded-[8px] bg-teal-600 active:bg-teal-700 dark:bg-teal-600 dark:active:bg-teal-500 text-white text-[13.5px] font-medium disabled:opacity-40 inline-flex items-center justify-center whitespace-nowrap transition-colors"
+                >
+                  <span>{editingMessage ? t.composer.saveEdit : t.composer.send}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  title={t.composer.attachFiles}
+                  aria-label={t.composer.attachFiles}
+                  className="h-9 w-9 rounded-full text-slate-700 dark:text-slate-200 active:bg-slate-200/80 dark:active:bg-slate-800 flex items-center justify-center transition-colors"
+                >
+                  <CirclePlus className="h-[24px] w-[24px] stroke-[1.75]" aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+            {/* Desktop Send Button */}
             <button
               type="button"
               disabled={!canSend}
               onClick={() => void handleSend()}
               aria-label={editingMessage ? t.composer.saveEdit : t.composer.send}
-              className="h-10 w-10 sm:w-auto sm:px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-flex h-10 px-4 rounded-xl bg-teal-700 hover:bg-teal-800 dark:bg-teal-600 dark:hover:bg-teal-500 text-white text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
             >
               {editingMessage ? (
                 <Check className="h-4 w-4" aria-hidden="true" />
               ) : (
                 <SendHorizontal className="h-4 w-4" aria-hidden="true" />
               )}
-              <span className="hidden sm:inline">
-                {editingMessage ? t.composer.saveEdit : t.composer.send}
-              </span>
+              <span>{editingMessage ? t.composer.saveEdit : t.composer.send}</span>
             </button>
           </div>
 
@@ -714,6 +778,16 @@ const ComposerBase: React.FC<ComposerProps> = ({
             <span className="font-mono shrink-0">{t.composer.dropLimitHint}</span>
           </div>
         </div>
+
+        {/* Lazy-loaded Emoji Picker (Bottom Dock Tray on Mobile like WeChat, Floating Popover on Desktop) */}
+        {emojiPickerOpen && (
+          <Suspense fallback={null}>
+            <EmojiPickerPopover
+              onSelect={handleInsertEmoji}
+              onClose={handleCloseEmojiPicker}
+            />
+          </Suspense>
+        )}
       </div>
     </div>
   );

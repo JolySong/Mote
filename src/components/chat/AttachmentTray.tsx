@@ -1,5 +1,5 @@
 import React from 'react';
-import { FileText, Film, ImageDown, Music, Sparkles, X } from 'lucide-react';
+import { FileText, Film, ImageDown, Music, Plus, Sparkles, X } from 'lucide-react';
 import type { PendingAttachment } from '../../types';
 import { formatFileSize, interpolate, useI18n } from '../../i18n';
 
@@ -8,6 +8,7 @@ interface AttachmentTrayProps {
   compressImages: boolean;
   onToggleCompressImages: () => void;
   onRemove: (id: string) => void;
+  onAddMore?: () => void;
 }
 
 export const AttachmentTray: React.FC<AttachmentTrayProps> = ({
@@ -15,6 +16,7 @@ export const AttachmentTray: React.FC<AttachmentTrayProps> = ({
   compressImages,
   onToggleCompressImages,
   onRemove,
+  onAddMore,
 }) => {
   const { t } = useI18n();
   if (attachments.length === 0) return null;
@@ -26,8 +28,21 @@ export const AttachmentTray: React.FC<AttachmentTrayProps> = ({
     <div className="pb-2.5 space-y-2">
       {(hasNonImage || hasImage) && (
         <div className="flex items-center justify-between gap-2">
-          <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
-            {interpolate(t.composer.attachmentCount, { count: attachments.length })}
+          <div className="flex items-center gap-2">
+            <div className="text-xs font-medium text-slate-500 dark:text-slate-400">
+              {interpolate(t.composer.attachmentCount, { count: attachments.length })}
+            </div>
+            {onAddMore && (
+              <button
+                type="button"
+                onClick={onAddMore}
+                aria-label={t.composer.attachFiles}
+                title={t.composer.attachFiles}
+                className="h-6 w-6 rounded-md border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center transition-colors"
+              >
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
 
           {hasImage && (

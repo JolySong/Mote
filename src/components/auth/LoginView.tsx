@@ -3,7 +3,6 @@ import { AlertCircle, ArrowRight, Loader2, X } from 'lucide-react';
 import { DEFAULT_HOMESERVER, MatrixApiError } from '../../api/matrix';
 import { useChat } from '../../store/chatStore';
 import { useI18n } from '../../i18n';
-import { ThemeToggle } from '../common/ThemeToggle';
 import { LocaleToggle } from '../common/LocaleToggle';
 import { BrandIcon } from '../common/BrandIcon';
 import { AppleInput } from '../common/AppleInput';
@@ -93,7 +92,6 @@ export const LoginView: React.FC = () => {
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LocaleToggle />
-            <ThemeToggle compact />
           </div>
         </div>
       </header>

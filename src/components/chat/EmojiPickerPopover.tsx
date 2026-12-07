@@ -199,10 +199,10 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
       ref={rootRef}
       role="dialog"
       aria-label={t.composer.emojiTrigger}
-      className="absolute left-0 right-0 sm:right-auto bottom-full mb-2 z-40 sm:w-[344px] rounded-2xl bg-white/95 dark:bg-[#141B24]/95 backdrop-blur-xl border border-slate-200/90 dark:border-slate-700/80 shadow-[0_16px_44px_-12px_rgba(15,23,42,0.28)] dark:shadow-[0_16px_44px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col"
+      className="mt-2 -mx-2.5 border-t border-slate-200/80 dark:border-slate-800 bg-[#F7F7F7] dark:bg-[#111720] pb-[env(safe-area-inset-bottom)] sm:mt-0 sm:mx-0 sm:pb-0 sm:absolute sm:left-0 sm:right-auto sm:bottom-full sm:mb-2 sm:z-40 sm:w-[344px] sm:rounded-2xl sm:bg-white/95 sm:dark:bg-[#141B24]/95 sm:backdrop-blur-xl sm:border sm:border-slate-200/90 sm:dark:border-slate-700/80 sm:shadow-[0_16px_44px_-12px_rgba(15,23,42,0.28)] sm:dark:shadow-[0_16px_44px_-12px_rgba(0,0,0,0.65)] overflow-hidden flex flex-col"
     >
       {/* Search Bar */}
-      <div className="p-2.5 pb-2 border-b border-slate-200/70 dark:border-slate-800">
+      <div className="px-3 pt-2.5 pb-2 sm:p-2.5 sm:pb-2 border-b border-slate-200/70 dark:border-slate-800">
         <div className="relative">
           <Search
             className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400"
@@ -214,7 +214,7 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t.composer.emojiSearchPlaceholder}
-            className="w-full h-9 sm:h-8 rounded-lg border border-slate-200 dark:border-slate-700/80 bg-slate-50 dark:bg-slate-900/90 pl-8 pr-2.5 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
+            className="w-full h-9 sm:h-8 rounded-lg border border-slate-200/90 dark:border-slate-700/80 bg-white dark:bg-[#1A222E] sm:bg-slate-50 sm:dark:bg-slate-900/90 pl-8 pr-2.5 text-[16px] sm:text-xs text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:border-teal-600 dark:focus:border-teal-400 focus:outline-none"
           />
         </div>
       </div>
@@ -234,8 +234,8 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
                 onClick={() => setActiveCategory(tab.id)}
                 className={`h-9 sm:h-7 rounded-lg flex items-center justify-center transition-colors ${
                   active
-                    ? 'bg-teal-600/15 dark:bg-teal-400/15 text-teal-700 dark:text-teal-300'
-                    : 'text-slate-400 hover:text-slate-700 hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800/80'
+                    ? 'bg-white dark:bg-[#1C2533] sm:bg-teal-600/15 sm:dark:bg-teal-400/15 text-teal-700 dark:text-teal-300 shadow-2xs sm:shadow-none'
+                    : 'text-slate-500 sm:text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 sm:hover:bg-slate-100 dark:hover:text-slate-200 dark:hover:bg-slate-800/80'
                 }`}
               >
                 {tab.icon}
@@ -246,9 +246,9 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
       )}
 
       {/* Emoji Grid */}
-      <div className="h-[min(260px,42dvh)] sm:h-60 overflow-y-auto px-2 py-2">
+      <div className="h-[min(240px,36dvh)] sm:h-60 overflow-y-auto px-2.5 sm:px-2 py-2">
         {visibleEntries.length > 0 ? (
-          <div className="grid grid-cols-7 sm:grid-cols-8 gap-0.5">
+          <div className="grid grid-cols-7 sm:grid-cols-8 gap-1 sm:gap-0.5">
             {visibleEntries.map((entry) => {
               const native = entry.skins[0].native;
               return (
@@ -259,7 +259,7 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
                   onMouseDown={(e) => e.preventDefault()}
                   onMouseEnter={() => setHoveredEmoji(entry)}
                   onClick={() => handlePick(entry)}
-                  className="h-10 sm:h-9 w-full rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800/90 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
+                  className="h-10 sm:h-9 w-full rounded-lg hover:bg-slate-200/70 sm:hover:bg-slate-100 dark:hover:bg-slate-800/90 flex items-center justify-center transition-transform hover:scale-110 active:scale-95 select-none"
                 >
                   <EmojiIcon emoji={native} sizeClass="h-6 w-6 sm:h-5.5 sm:w-5.5" className="align-middle" />
                 </button>
@@ -273,8 +273,8 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({ onSelect
         )}
       </div>
 
-      {/* Footer Preview */}
-      <div className="h-8 px-3 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 flex items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+      {/* Footer Preview (Desktop only to keep mobile tray compact) */}
+      <div className="hidden sm:flex h-8 px-3 border-t border-slate-200/70 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-900/50 items-center gap-2 text-[11px] text-slate-500 dark:text-slate-400">
         {hoveredEmoji ? (
           <>
             <EmojiIcon
