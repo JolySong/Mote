@@ -29,6 +29,11 @@ const DEFAULT_ASSISTANT_NAMES = new Set([
   'personal notes',
 ]);
 
+export function isExplicitAssistantRoomName(name?: string): boolean {
+  const normalized = (name || '').trim().toLowerCase();
+  return Boolean(normalized) && DEFAULT_ASSISTANT_NAMES.has(normalized);
+}
+
 export function isDefaultAssistantRoomName(name?: string): boolean {
   const normalized = (name || '').trim().toLowerCase();
   return !normalized || DEFAULT_ASSISTANT_NAMES.has(normalized);
@@ -39,6 +44,72 @@ export function resolvePersonalAssistantName(
   localizedDefault: string,
 ): string {
   return isDefaultAssistantRoomName(roomName) ? localizedDefault : roomName!.trim();
+}
+
+export function isSoloRoom(room: ChatRoom, selfUserId: string): boolean {
+  if (room.membership !== 'join') return false;
+  if (room.memberCount > 1) return false;
+  for (const m of Object.values(room.members)) {
+    if (m.userId !== selfUserId && (m.membership === 'join' || m.membership === 'invite')) {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function isPersonalAssistantCandidate(
+  room: ChatRoom,
+  selfUserId: string,
+  preferredRoomId?: string | null,
+): boolean {
+  if (!isSoloRoom(room, selfUserId)) return false;
+  if (room.isPersonalNotes) return true;
+  if (isExplicitAssistantRoomName(room.name)) return true;
+  if (preferredRoomId && room.roomId === preferredRoomId) return true;
+  return false;
+}
+
+export function pickCanonicalPersonalAssistant(
+  rooms: Record<string, ChatRoom>,
+  selfUserId: string,
+  preferredRoomId?: string | null,
+): { canonical: ChatRoom | null; duplicates: ChatRoom[] } {
+  const candidates = Object.values(rooms).filter((r) =>
+    isPersonalAssistantCandidate(r, selfUserId, preferredRoomId),
+  );
+  if (candidates.length === 0) {
+    return { canonical: null, duplicates: [] };
+  }
+
+  candidates.sort((a, b) => {
+    const aHasMessages = a.messages.length > 0 ? 1 : 0;
+    const bHasMessages = b.messages.length > 0 ? 1 : 0;
+    if (aHasMessages !== bHasMessages) return bHasMessages - aHasMessages;
+
+    if (aHasMessages === 1) {
+      if (a.lastActivityTs !== b.lastActivityTs) {
+        return b.lastActivityTs - a.lastActivityTs;
+      }
+      if (a.messages.length !== b.messages.length) {
+        return b.messages.length - a.messages.length;
+      }
+    }
+
+    const aPreferred = preferredRoomId && a.roomId === preferredRoomId ? 1 : 0;
+    const bPreferred = preferredRoomId && b.roomId === preferredRoomId ? 1 : 0;
+    if (aPreferred !== bPreferred) return bPreferred - aPreferred;
+
+    const aMarked = a.isPersonalNotes ? 1 : 0;
+    const bMarked = b.isPersonalNotes ? 1 : 0;
+    if (aMarked !== bMarked) return bMarked - aMarked;
+
+    return a.roomId.localeCompare(b.roomId);
+  });
+
+  return {
+    canonical: candidates[0],
+    duplicates: candidates.slice(1),
+  };
 }
 
 export function stripReplyFallback(body: string, hasReply: boolean): string {
@@ -249,6 +320,10 @@ function applyStateEvent(
           typeof content.avatar_url === 'string' ? content.avatar_url : existing?.avatarMxcUrl,
         membership,
       };
+      break;
+    }
+    case PERSONAL_NOTES_ACCOUNT_DATA_TYPE: {
+      room.isPersonalNotes = content.enabled !== false;
       break;
     }
     default:
@@ -669,6 +744,13 @@ export function mergeSyncIntoRooms(
       if (joined.timeline?.prev_batch && !room.prevBatch) {
         room.prevBatch = joined.timeline.prev_batch;
       }
+      if (options?.isInitialSync && joined.timeline) {
+        if (joined.timeline.limited === false) {
+          room.isTimelineComplete = true;
+        } else if (joined.timeline.limited === true) {
+          room.isTimelineComplete = false;
+        }
+      }
 
       // Summary counts & hero name resolution
       const joinedCount = joined.summary?.['m.joined_member_count'];
@@ -747,6 +829,8 @@ export function mergeSyncIntoRooms(
         Boolean(existing) &&
         room.membership === existing.membership &&
         room.isDirect === existing.isDirect &&
+        room.isPersonalNotes === existing.isPersonalNotes &&
+        room.isTimelineComplete === existing.isTimelineComplete &&
         room.name === existing.name &&
         room.topic === existing.topic &&
         room.avatarMxcUrl === existing.avatarMxcUrl &&

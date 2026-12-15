@@ -545,21 +545,53 @@ export async function leaveRoom(session: MatrixSession, roomId: string): Promise
   );
 }
 
+export async function fetchJoinedRoomIds(session: MatrixSession): Promise<string[]> {
+  const res = await matrixRequest<{ joined_rooms?: string[] }>(
+    session.homeserverUrl,
+    '/_matrix/client/v3/joined_rooms',
+    {
+      method: 'GET',
+      accessToken: session.accessToken,
+    },
+  );
+  return Array.isArray(res.joined_rooms) ? res.joined_rooms : [];
+}
+
 export async function createRoom(
   session: MatrixSession,
-  payload: { name: string; topic?: string; isPrivate: boolean; enableEncryption?: boolean },
+  payload: {
+    name: string;
+    topic?: string;
+    isPrivate: boolean;
+    enableEncryption?: boolean;
+    isPersonalNotes?: boolean;
+  },
 ): Promise<{ room_id: string }> {
-  const initialState = payload.enableEncryption
-    ? [
-        {
-          type: 'm.room.encryption',
-          state_key: '',
-          content: {
-            algorithm: 'm.megolm.v1.aes-sha2',
-          },
-        },
-      ]
-    : undefined;
+  const initialState: Array<{
+    type: string;
+    state_key: string;
+    content: Record<string, unknown>;
+  }> = [];
+
+  if (payload.enableEncryption) {
+    initialState.push({
+      type: 'm.room.encryption',
+      state_key: '',
+      content: {
+        algorithm: 'm.megolm.v1.aes-sha2',
+      },
+    });
+  }
+
+  if (payload.isPersonalNotes) {
+    initialState.push({
+      type: PERSONAL_NOTES_ACCOUNT_DATA_TYPE,
+      state_key: '',
+      content: {
+        enabled: true,
+      },
+    });
+  }
 
   return matrixRequest<{ room_id: string }>(session.homeserverUrl, '/_matrix/client/v3/createRoom', {
     method: 'POST',
@@ -569,7 +601,7 @@ export async function createRoom(
       topic: payload.topic?.trim() || undefined,
       preset: payload.isPrivate ? 'private_chat' : 'public_chat',
       visibility: payload.isPrivate ? 'private' : 'public',
-      initial_state: initialState,
+      initial_state: initialState.length > 0 ? initialState : undefined,
     },
   });
 }

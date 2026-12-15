@@ -163,6 +163,8 @@ export interface ChatRoom {
   avatarMxcUrl?: string;
   joinRule?: RoomJoinRule;
   isDirect: boolean;
+  isPersonalNotes?: boolean;
+  isTimelineComplete?: boolean;
   membership: 'join' | 'invite';
   inviterId?: string;
   memberCount: number;

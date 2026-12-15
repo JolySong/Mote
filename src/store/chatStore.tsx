@@ -40,6 +40,7 @@ import {
   extractPersonalNotesRoomId,
   extractTimelineRelations,
   fetchJoinedMembers,
+  fetchJoinedRoomIds,
   fetchMyDevices,
   fetchRoomHistory,
   fetchUserProfile,
@@ -47,12 +48,15 @@ import {
   formatMatrixLocalpart,
   getUserAccountData,
   inviteUserToRoomApi,
+  isExplicitAssistantRoomName,
+  isSoloRoom,
   joinRoom,
   kindToMatrixMsgType,
   leaveRoom,
   loginWithPassword,
   logoutSession,
   mergeSyncIntoRooms,
+  pickCanonicalPersonalAssistant,
   putUserAccountData,
   redactRoomEvent,
   registerUser,
@@ -386,6 +390,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const directRoomIdsRef = useRef<Set<string>>(new Set());
   const lastReadSentRef = useRef<Record<string, string>>({});
   const notifiedRedactionIdsRef = useRef<Set<string>>(new Set());
+  const hasCompletedServerSyncRef = useRef<boolean>(false);
+  const syncReadyWaitersRef = useRef<Array<() => void>>([]);
+  const remotePersonalNotesIdRef = useRef<string | null>(null);
+  const openingPersonalNotesPromiseRef = useRef<Promise<string> | null>(null);
+  const cleanedDuplicateIdsRef = useRef<Set<string>>(new Set());
+  const stampedPersonalNotesIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     roomsRef.current = rooms;
@@ -642,6 +652,119 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [session, rooms, personalNotesRoomId]);
 
+  const waitForServerSync = useCallback((timeoutMs = 15000): Promise<boolean> => {
+    if (hasCompletedServerSyncRef.current) {
+      return Promise.resolve(true);
+    }
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const done = (ok: boolean) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        syncReadyWaitersRef.current = syncReadyWaitersRef.current.filter((fn) => fn !== onReady);
+        resolve(ok);
+      };
+      const onReady = () => done(true);
+      const timer = window.setTimeout(() => done(false), timeoutMs);
+      syncReadyWaitersRef.current.push(onReady);
+    });
+  }, []);
+
+  const reconcilePersonalAssistantRooms = useCallback(
+    (
+      currentSession: MatrixSession,
+      roomMap: Record<string, ChatRoom>,
+      preferredId?: string | null,
+    ) => {
+      const effectivePreferred =
+        preferredId || remotePersonalNotesIdRef.current || personalNotesRoomIdRef.current;
+      const { canonical, duplicates } = pickCanonicalPersonalAssistant(
+        roomMap,
+        currentSession.userId,
+        effectivePreferred,
+      );
+      if (!canonical) return;
+
+      // If user was viewing an empty duplicate while initial sync finished, switch them to the real canonical room
+      const activeId = activeRoomIdRef.current;
+      if (activeId && activeId !== canonical.roomId) {
+        const activeDup = duplicates.find((d) => d.roomId === activeId);
+        if (activeDup && activeDup.messages.length === 0 && canonical.messages.length > 0) {
+          activeRoomIdRef.current = canonical.roomId;
+          setActiveRoomId(canonical.roomId);
+        }
+      }
+
+      if (personalNotesRoomIdRef.current !== canonical.roomId) {
+        personalNotesRoomIdRef.current = canonical.roomId;
+        saveStoredPersonalNotesRoomId(currentSession.userId, canonical.roomId);
+        setPersonalNotesRoomId(canonical.roomId);
+      }
+
+      if (remotePersonalNotesIdRef.current !== canonical.roomId) {
+        remotePersonalNotesIdRef.current = canonical.roomId;
+        void putUserAccountData(currentSession, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+          room_id: canonical.roomId,
+        }).catch(() => {
+          // Best effort convergence across devices
+        });
+      }
+
+      if (!canonical.isPersonalNotes && !stampedPersonalNotesIdsRef.current.has(canonical.roomId)) {
+        stampedPersonalNotesIdsRef.current.add(canonical.roomId);
+        void setRoomStateEvent(currentSession, canonical.roomId, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+          enabled: true,
+        }).catch(() => {
+          // Best effort room state marker
+        });
+      }
+
+      // Safely clean up ONLY verifiably empty duplicate solo Personal Assistant rooms (never touch rooms with messages)
+      for (const dup of duplicates) {
+        if (cleanedDuplicateIdsRef.current.has(dup.roomId)) continue;
+        if (dup.roomId === activeRoomIdRef.current) continue;
+        if (dup.messages.length > 0) continue;
+        if (!isSoloRoom(dup, currentSession.userId)) continue;
+        if (!dup.isPersonalNotes && !isExplicitAssistantRoomName(dup.name)) continue;
+
+        cleanedDuplicateIdsRef.current.add(dup.roomId);
+        void (async () => {
+          try {
+            let confirmedEmpty = dup.isTimelineComplete === true && dup.messages.length === 0;
+            if (!confirmedEmpty && dup.prevBatch) {
+              const hist = await fetchRoomHistory(currentSession, dup.roomId, dup.prevBatch, 20);
+              const hasAnyMessage = hist.chunk.some(
+                (ev) =>
+                  !ev.unsigned?.redacted_because &&
+                  (ev.type === 'm.room.message' || ev.type === 'm.room.encrypted'),
+              );
+              if (!hasAnyMessage && (!hist.end || hist.chunk.length < 20)) {
+                confirmedEmpty = true;
+              }
+            }
+            if (!confirmedEmpty) return;
+
+            const latestDup = roomsRef.current[dup.roomId];
+            if (!latestDup || latestDup.messages.length > 0 || activeRoomIdRef.current === dup.roomId) {
+              return;
+            }
+            await leaveRoom(currentSession, dup.roomId);
+            setRooms((prev) => {
+              if (!(dup.roomId in prev)) return prev;
+              const next = { ...prev };
+              delete next[dup.roomId];
+              return next;
+            });
+          } catch {
+            // Never fail sync or delete data on cleanup error
+          }
+        })();
+      }
+    },
+    [],
+  );
+
   // Manage Matrix Rust Crypto WASM engine & /sync long-polling loop whenever session changes
   useEffect(() => {
     if (!session) {
@@ -651,6 +774,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cryptoRef.current = null;
       cryptoStateRef.current = 'initializing';
       joinedMembersCacheRef.current.clear();
+      hasCompletedServerSyncRef.current = false;
+      remotePersonalNotesIdRef.current = null;
+      openingPersonalNotesPromiseRef.current = null;
+      cleanedDuplicateIdsRef.current.clear();
+      stampedPersonalNotesIdsRef.current.clear();
       setCryptoStatus({ state: 'idle' });
       setSyncStatus('idle');
       setSyncError(null);
@@ -660,10 +788,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     let cancelled = false;
     joinedMembersCacheRef.current.clear();
+    hasCompletedServerSyncRef.current = false;
+    remotePersonalNotesIdRef.current = null;
+    openingPersonalNotesPromiseRef.current = null;
+    cleanedDuplicateIdsRef.current.clear();
+    stampedPersonalNotesIdsRef.current.clear();
 
     // Load cached personal notes room ID immediately, then refresh from Matrix account_data
     const cachedNotesId = readStoredPersonalNotesRoomId(session.userId);
     if (cachedNotesId) {
+      personalNotesRoomIdRef.current = cachedNotesId;
       setPersonalNotesRoomId(cachedNotesId);
     }
 
@@ -675,8 +809,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? data.room_id
             : null;
         if (remoteId) {
-          saveStoredPersonalNotesRoomId(session.userId, remoteId);
-          setPersonalNotesRoomId(remoteId);
+          remotePersonalNotesIdRef.current = remoteId;
+          if (hasCompletedServerSyncRef.current) {
+            reconcilePersonalAssistantRooms(session, roomsRef.current, remoteId);
+          } else {
+            saveStoredPersonalNotesRoomId(session.userId, remoteId);
+            personalNotesRoomIdRef.current = remoteId;
+            setPersonalNotesRoomId(remoteId);
+          }
         }
       })
       .catch(() => {
@@ -754,8 +894,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       const syncedNotesId = extractPersonalNotesRoomId(res);
       if (syncedNotesId) {
-        saveStoredPersonalNotesRoomId(session.userId, syncedNotesId);
-        setPersonalNotesRoomId(syncedNotesId);
+        remotePersonalNotesIdRef.current = syncedNotesId;
+        if (!hasCompletedServerSyncRef.current) {
+          saveStoredPersonalNotesRoomId(session.userId, syncedNotesId);
+          personalNotesRoomIdRef.current = syncedNotesId;
+          setPersonalNotesRoomId(syncedNotesId);
+        }
       }
 
       const crypto = cryptoRef.current;
@@ -829,6 +973,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isWindowVisible: document.visibilityState !== 'hidden',
       };
 
+      const mergedRooms = mergeSyncIntoRooms(
+        prevSnapshot,
+        res,
+        session.userId,
+        directRoomIdsRef.current,
+        decryptedLookup,
+        cryptoStateRef.current,
+        mergeOptions,
+      );
+      roomsRef.current = mergedRooms;
+
       setRooms((prev) =>
         mergeSyncIntoRooms(
           prev,
@@ -840,6 +995,16 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           mergeOptions,
         ),
       );
+
+      reconcilePersonalAssistantRooms(session, mergedRooms, syncedNotesId);
+
+      if (!hasCompletedServerSyncRef.current) {
+        hasCompletedServerSyncRef.current = true;
+        const waiters = syncReadyWaitersRef.current.splice(0);
+        for (const wake of waiters) {
+          wake();
+        }
+      }
 
       // Show a brief transient notice when another user withdraws a live message before destroying it
       if (!isInitialSync && res.rooms?.join) {
@@ -1171,7 +1336,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       cryptoRef.current?.close();
       cryptoRef.current = null;
     };
-  }, [session]);
+  }, [session, reconcilePersonalAssistantRooms]);
 
   const markActiveRoomRead = useCallback(() => {
     if (!session || !activeRoomId) return;
@@ -1253,6 +1418,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         // Optional profile lookup
       }
 
+      latestNextBatchRef.current = undefined;
       saveSession(newSession);
       setRooms({});
       setActiveRoomId(null);
@@ -1328,6 +1494,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Optional
     }
 
+    latestNextBatchRef.current = undefined;
     saveSession(newSession);
     setRooms({});
     setActiveRoomId(null);
@@ -2308,102 +2475,204 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (labels: { name: string; topic: string }): Promise<string> => {
       if (!session) throw new Error('Not signed in');
 
-      // 1. Open existing linked room if already joined
-      if (personalNotesRoomId && rooms[personalNotesRoomId]?.membership === 'join') {
-        setActiveRoomId(personalNotesRoomId);
+      // 1. Fast path: open existing linked room if already joined locally
+      const currentLinkedId = personalNotesRoomIdRef.current;
+      if (currentLinkedId && roomsRef.current[currentLinkedId]?.membership === 'join') {
+        setActiveRoomId(currentLinkedId);
         setReplyToMessage(null);
-        return personalNotesRoomId;
+        return currentLinkedId;
       }
 
-      // 2. Check for an existing solo room created previously with the Personal Assistant title
-      const existingSolo = Object.values(rooms).find((r) => {
-        if (r.membership !== 'join') return false;
-        const joinedOthers = Object.values(r.members).filter(
-          (m) => m.userId !== session.userId && (m.membership === 'join' || m.membership === 'invite'),
-        );
-        if (joinedOthers.length > 0 || r.memberCount > 1) return false;
-        const n = r.name.trim().toLowerCase();
-        return n === '个人助手' || n === 'personal assistant' || n === 'personal notes';
-      });
-
-      if (existingSolo) {
-        saveStoredPersonalNotesRoomId(session.userId, existingSolo.roomId);
-        setPersonalNotesRoomId(existingSolo.roomId);
-        setActiveRoomId(existingSolo.roomId);
-        setReplyToMessage(null);
-        void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
-          room_id: existingSolo.roomId,
-        }).catch(() => {
-          // Best effort
-        });
-        return existingSolo.roomId;
+      // Deduplicate concurrent clicks/calls
+      if (openingPersonalNotesPromiseRef.current) {
+        return openingPersonalNotesPromiseRef.current;
       }
 
-      // 3. Create a dedicated private self-chat room on the Matrix homeserver
-      setIsOpeningPersonalNotes(true);
-      try {
-        const res = await createRoom(session, {
-          name: labels.name,
-          topic: labels.topic,
-          isPrivate: true,
-          enableEncryption: false,
-        });
-        const newRoomId = res.room_id;
-        saveStoredPersonalNotesRoomId(session.userId, newRoomId);
-        setPersonalNotesRoomId(newRoomId);
+      const task = (async (): Promise<string> => {
+        setIsOpeningPersonalNotes(true);
+        try {
+          // 2. Always verify with the Matrix homeserver BEFORE ever creating a new room,
+          //    preventing duplicate Personal Assistants when signing in on a fresh device.
+          const [remoteData, joinedRoomIds] = await Promise.all([
+            getUserAccountData<{ room_id?: string }>(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE),
+            fetchJoinedRoomIds(session),
+          ]);
+          const joinedSet = new Set(joinedRoomIds);
+          const remoteId =
+            remoteData && typeof remoteData.room_id === 'string' && remoteData.room_id.startsWith('!')
+              ? remoteData.room_id
+              : null;
+          if (remoteId) {
+            remotePersonalNotesIdRef.current = remoteId;
+          }
 
-        // Optimistically seed the room locally so the user can start typing immediately
-        setRooms((prev) => {
-          if (prev[newRoomId]) return prev;
-          return {
-            ...prev,
-            [newRoomId]: {
-              roomId: newRoomId,
-              name: labels.name,
-              topic: labels.topic,
-              joinRule: 'invite',
-              isDirect: false,
-              membership: 'join',
-              memberCount: 1,
-              members: {
-                [session.userId]: {
-                  userId: session.userId,
-                  displayName: session.displayName || formatMatrixLocalpart(session.userId),
-                  avatarMxcUrl: session.avatarMxcUrl,
+          const activateExistingRoom = (roomId: string, persistRemote: boolean): string => {
+            saveStoredPersonalNotesRoomId(session.userId, roomId);
+            personalNotesRoomIdRef.current = roomId;
+            setPersonalNotesRoomId(roomId);
+            setRooms((prev) => {
+              if (prev[roomId]) return prev;
+              return {
+                ...prev,
+                [roomId]: {
+                  roomId,
+                  name: labels.name,
+                  topic: labels.topic,
+                  joinRule: 'invite',
+                  isDirect: false,
+                  isPersonalNotes: true,
                   membership: 'join',
+                  memberCount: 1,
+                  members: {
+                    [session.userId]: {
+                      userId: session.userId,
+                      displayName: session.displayName || formatMatrixLocalpart(session.userId),
+                      avatarMxcUrl: session.avatarMxcUrl,
+                      membership: 'join',
+                    },
+                  },
+                  encryption: {
+                    isEncrypted: false,
+                    deviceKeyStatus: 'not-encrypted',
+                  },
+                  messages: [],
+                  typingUserIds: [],
+                  readReceipts: {},
+                  unreadCount: 0,
+                  highlightCount: 0,
+                  hasMoreHistory: true,
+                  isLoadingHistory: false,
+                  lastActivityTs: 0,
                 },
-              },
-              encryption: {
-                isEncrypted: false,
-                deviceKeyStatus: 'not-encrypted',
-              },
-              messages: [],
-              typingUserIds: [],
-              readReceipts: {},
-              unreadCount: 0,
-              highlightCount: 0,
-              hasMoreHistory: false,
-              isLoadingHistory: false,
-              lastActivityTs: Date.now(),
-            },
+              };
+            });
+            setActiveRoomId(roomId);
+            setReplyToMessage(null);
+            if (persistRemote && remotePersonalNotesIdRef.current !== roomId) {
+              remotePersonalNotesIdRef.current = roomId;
+              void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+                room_id: roomId,
+              }).catch(() => {
+                // Best effort
+              });
+            }
+            return roomId;
           };
-        });
 
-        setActiveRoomId(newRoomId);
-        setReplyToMessage(null);
+          // 3. If initial /sync already finished, select the canonical Personal Assistant room
+          if (hasCompletedServerSyncRef.current) {
+            const { canonical } = pickCanonicalPersonalAssistant(
+              roomsRef.current,
+              session.userId,
+              remoteId || personalNotesRoomIdRef.current,
+            );
+            if (canonical) {
+              return activateExistingRoom(canonical.roomId, true);
+            }
+          }
 
-        void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
-          room_id: newRoomId,
-        }).catch(() => {
-          // Best effort persistence in account_data
-        });
+          // 4. If server account_data points to a room we are still joined to, open it immediately
+          //    even if initial /sync or crypto initialization is still in progress on a new device!
+          if (remoteId && joinedSet.has(remoteId)) {
+            return activateExistingRoom(remoteId, false);
+          }
 
-        return newRoomId;
-      } finally {
-        setIsOpeningPersonalNotes(false);
-      }
+          // 5. If this account already has joined rooms on the server, wait for initial /sync
+          //    to inspect them so we never accidentally create a duplicate Personal Assistant.
+          if (joinedRoomIds.length > 0 && !hasCompletedServerSyncRef.current) {
+            const synced = await waitForServerSync(15000);
+            if (!synced) {
+              throw new Error(tRef.current.assistant.openFailed);
+            }
+          }
+
+          const { canonical } = pickCanonicalPersonalAssistant(
+            roomsRef.current,
+            session.userId,
+            remoteId || personalNotesRoomIdRef.current,
+          );
+          if (canonical) {
+            return activateExistingRoom(canonical.roomId, true);
+          }
+
+          // 6. Confirmed no existing Personal Assistant room on the server — create one with state marker
+          const res = await createRoom(session, {
+            name: labels.name,
+            topic: labels.topic,
+            isPrivate: true,
+            enableEncryption: false,
+            isPersonalNotes: true,
+          });
+          const newRoomId = res.room_id;
+          saveStoredPersonalNotesRoomId(session.userId, newRoomId);
+          personalNotesRoomIdRef.current = newRoomId;
+          remotePersonalNotesIdRef.current = newRoomId;
+          setPersonalNotesRoomId(newRoomId);
+
+          // Optimistically seed the room locally so the user can start typing immediately
+          setRooms((prev) => {
+            if (prev[newRoomId]) return prev;
+            return {
+              ...prev,
+              [newRoomId]: {
+                roomId: newRoomId,
+                name: labels.name,
+                topic: labels.topic,
+                joinRule: 'invite',
+                isDirect: false,
+                isPersonalNotes: true,
+                isTimelineComplete: true,
+                membership: 'join',
+                memberCount: 1,
+                members: {
+                  [session.userId]: {
+                    userId: session.userId,
+                    displayName: session.displayName || formatMatrixLocalpart(session.userId),
+                    avatarMxcUrl: session.avatarMxcUrl,
+                    membership: 'join',
+                  },
+                },
+                encryption: {
+                  isEncrypted: false,
+                  deviceKeyStatus: 'not-encrypted',
+                },
+                messages: [],
+                typingUserIds: [],
+                readReceipts: {},
+                unreadCount: 0,
+                highlightCount: 0,
+                hasMoreHistory: false,
+                isLoadingHistory: false,
+                lastActivityTs: Date.now(),
+              },
+            };
+          });
+
+          setActiveRoomId(newRoomId);
+          setReplyToMessage(null);
+
+          try {
+            await putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+              room_id: newRoomId,
+            });
+          } catch {
+            // Retry once in case of transient failure; room state marker also preserves identity
+            void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {
+              room_id: newRoomId,
+            }).catch(() => {});
+          }
+
+          return newRoomId;
+        } finally {
+          openingPersonalNotesPromiseRef.current = null;
+          setIsOpeningPersonalNotes(false);
+        }
+      })();
+
+      openingPersonalNotesPromiseRef.current = task;
+      return task;
     },
-    [session, personalNotesRoomId, rooms],
+    [session, waitForServerSync],
   );
 
   const enableRoomEncryption = useCallback(
@@ -2437,9 +2706,14 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
     async (roomId: string) => {
       if (!session) return;
       await leaveRoom(session, roomId);
-      if (roomId === personalNotesRoomId) {
+      if (roomId === personalNotesRoomIdRef.current) {
         saveStoredPersonalNotesRoomId(session.userId, null);
+        personalNotesRoomIdRef.current = null;
+        remotePersonalNotesIdRef.current = null;
         setPersonalNotesRoomId(null);
+        void putUserAccountData(session, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, {}).catch(() => {
+          // Best effort
+        });
       }
       setRooms((prev) => {
         const next = { ...prev };
@@ -2448,7 +2722,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setActiveRoomId((prev) => (prev === roomId ? null : prev));
     },
-    [session, personalNotesRoomId],
+    [session],
   );
 
   const updateMyProfile = useCallback(
