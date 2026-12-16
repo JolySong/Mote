@@ -584,7 +584,22 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    app.use(
+      express.static(distDir, {
+        index: false,
+        setHeaders(res, filePath) {
+          const base = path.basename(filePath);
+          if (
+            base === 'version.json' ||
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js'
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      }),
+    );
     app.get('*', (req: Request, res: Response) => {
       if (req.path.startsWith('/api/')) {
         res.status(404).json({ error: 'Not found' });
@@ -592,6 +607,7 @@ async function startServer() {
       }
       const indexHtml = path.join(distDir, 'index.html');
       if (fs.existsSync(indexHtml)) {
+        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         res.sendFile(indexHtml);
       } else {
         res.status(404).send('Build not found');

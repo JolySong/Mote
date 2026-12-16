@@ -523,4 +523,11 @@ export const en: TranslationDictionary = {
     shieldHint: 'This window lost focus and chat content is blurred. Return to the window or click anywhere to resume.',
     shieldResumeButton: 'Resume Viewing',
   },
+  update: {
+    title: 'New version available',
+    description: 'A newer build is ready. Update now to apply changes — your login session will stay intact.',
+    updateNowButton: 'Update Now',
+    updating: 'Updating…',
+    laterButton: 'Later',
+  },
 };

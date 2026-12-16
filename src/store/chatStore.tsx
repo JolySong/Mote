@@ -688,18 +688,18 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } catch (err) {
         if (!cancelled) {
           // If offline, keep cached session so user can browse cached rooms
-          const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
           const isAuthFailure =
             typeof err === 'object' &&
             err !== null &&
             'status' in err &&
             ((err as { status?: number }).status === 401 || (err as { status?: number }).status === 403);
-          if (isAuthFailure || (!isOffline && !cached)) {
+          if (isAuthFailure) {
             saveSession(null);
             void clearRoomCache(saved);
             setSession(null);
             setRooms({});
           } else if (!cached) {
+            // Keep saved session on transient network/5xx errors so reload/update never forces re-login
             setSession(saved);
           }
         }

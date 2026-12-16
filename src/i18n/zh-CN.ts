@@ -521,6 +521,13 @@ export interface TranslationDictionary {
     shieldHint: string;
     shieldResumeButton: string;
   };
+  update: {
+    title: string;
+    description: string;
+    updateNowButton: string;
+    updating: string;
+    laterButton: string;
+  };
 }
 
 export const zhCN: TranslationDictionary = {
@@ -1045,5 +1052,12 @@ export const zhCN: TranslationDictionary = {
     shieldTitle: '防窥保护已开启',
     shieldHint: '窗口已失去焦点，聊天内容已自动模糊隐藏。切回窗口或点击任意处即可恢复查看。',
     shieldResumeButton: '恢复查看',
+  },
+  update: {
+    title: '发现新版本',
+    description: '已检测到最新部署版本，点击立即更新即可生效，无需重新登录。',
+    updateNowButton: '立即更新',
+    updating: '正在更新…',
+    laterButton: '稍后',
   },
 };

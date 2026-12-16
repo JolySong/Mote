@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { ThemeProvider } from './store/themeStore';
 import { ChatProvider, useChat } from './store/chatStore';
 import { I18nProvider, useI18n } from './i18n';
+import { UpdatePromptBanner } from './components/common/UpdatePromptBanner';
 
 const LoginView = lazy(() =>
   import('./components/auth/LoginView').then((m) => ({ default: m.LoginView })),
@@ -60,6 +61,7 @@ export default function App() {
       <I18nProvider>
         <ChatProvider>
           <AppRouter />
+          <UpdatePromptBanner />
         </ChatProvider>
       </I18nProvider>
     </ThemeProvider>
