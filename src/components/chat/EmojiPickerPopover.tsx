@@ -24,6 +24,7 @@ import {
   getBilingualEmojiData,
   getEmojiMartI18n,
 } from '../../utils/bilingualEmojiData';
+import { searchChineseBqbClientFallback } from '../../utils/clientOnlineStickers';
 import { MxcEmoteImage } from '../common/MxcEmoteImage';
 import { CustomEmoteManagerModal } from './CustomEmoteManagerModal';
 
@@ -54,12 +55,27 @@ interface EmojiMartSelectPayload {
 
 async function fetchOnlineStickerFile(item: OnlineStickerItem): Promise<File> {
   const fetchEndpoint = `/api/stickers/fetch?url=${encodeURIComponent(item.sourceUrl)}`;
-  const res = await fetch(fetchEndpoint);
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`);
+  let blob: Blob | null = null;
+
+  try {
+    const res = await fetch(fetchEndpoint);
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (res.ok && contentType.startsWith('image/')) {
+      blob = await res.blob();
+    }
+  } catch {
+    // Fall through to direct CORS fetch on static-only deployments
   }
-  const blob = await res.blob();
-  const mime = blob.type || item.mimeType || 'image/png';
+
+  if (!blob) {
+    const directRes = await fetch(item.sourceUrl);
+    if (!directRes.ok) {
+      throw new Error(`HTTP ${directRes.status}`);
+    }
+    blob = await directRes.blob();
+  }
+
+  const mime = blob.type && blob.type.startsWith('image/') ? blob.type : item.mimeType || 'image/png';
   const ext = mime.includes('gif')
     ? 'gif'
     : mime.includes('webp')
@@ -91,7 +107,10 @@ const OnlineStickerCard: React.FC<{
     onSend,
     onCollect,
   }) => {
+    const [useDirectSrc, setUseDirectSrc] = useState(false);
     const [imgBroken, setImgBroken] = useState(false);
+
+    const activeSrc = useDirectSrc ? item.sourceUrl : item.previewUrl;
 
     return (
       <div className="group relative aspect-square rounded-xl border border-slate-200/75 dark:border-slate-800 bg-white dark:bg-[#18212E] overflow-hidden">
@@ -108,12 +127,18 @@ const OnlineStickerCard: React.FC<{
             </div>
           ) : (
             <img
-              src={item.previewUrl}
+              src={activeSrc}
               alt={item.title}
               loading="lazy"
               decoding="async"
               referrerPolicy="no-referrer"
-              onError={() => setImgBroken(true)}
+              onError={() => {
+                if (!useDirectSrc && item.sourceUrl && item.sourceUrl !== item.previewUrl) {
+                  setUseDirectSrc(true);
+                } else {
+                  setImgBroken(true);
+                }
+              }}
               className="max-h-full max-w-full object-contain select-none"
             />
           )}
@@ -285,19 +310,41 @@ export const EmojiPickerPopover: React.FC<EmojiPickerPopoverProps> = ({
           source: onlineSource,
           limit: '32',
         });
-        const res = await fetch(`/api/stickers/search?${params.toString()}`, {
-          signal: controller.signal,
-        });
-        if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
-        }
-        const data = (await res.json()) as {
+        let data: {
           items?: OnlineStickerItem[];
           availableSources?: OnlineSource[];
-        };
-        setOnlineItems(Array.isArray(data.items) ? data.items : []);
-        if (Array.isArray(data.availableSources) && data.availableSources.length > 0) {
-          setAvailableSources(data.availableSources);
+        } | null = null;
+
+        try {
+          const res = await fetch(`/api/stickers/search?${params.toString()}`, {
+            signal: controller.signal,
+          });
+          const contentType = (res.headers.get('content-type') || '').toLowerCase();
+          if (res.ok && contentType.includes('application/json')) {
+            data = (await res.json()) as {
+              items?: OnlineStickerItem[];
+              availableSources?: OnlineSource[];
+            };
+          }
+        } catch (apiErr) {
+          if ((apiErr as Error).name === 'AbortError') throw apiErr;
+        }
+
+        if (data) {
+          setOnlineItems(Array.isArray(data.items) ? data.items : []);
+          if (Array.isArray(data.availableSources) && data.availableSources.length > 0) {
+            setAvailableSources(data.availableSources);
+          }
+        } else if (onlineSource === 'chinesebqb') {
+          const fallbackItems = await searchChineseBqbClientFallback(
+            onlineQuery.trim(),
+            32,
+            controller.signal,
+          );
+          setOnlineItems(fallbackItems);
+          setAvailableSources(['chinesebqb']);
+        } else {
+          throw new Error('Online search API unavailable');
         }
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
