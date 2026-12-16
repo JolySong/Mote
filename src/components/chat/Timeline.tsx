@@ -143,6 +143,7 @@ const TimelineBase: React.FC<TimelineProps> = ({
       if (row.kind === 'history-header') return 48;
       if (row.kind === 'date') return 56;
       if (row.message.msgtype === 'm.image' || row.message.msgtype === 'm.video') return 260;
+      if (row.message.msgtype === 'm.sticker') return 196;
       return row.isGroupedWithPrev ? 68 : 96;
     },
     overscan: 10,

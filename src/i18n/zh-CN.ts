@@ -137,6 +137,7 @@ export interface TranslationDictionary {
     emptySearchDesc: string;
     encryptedPreview: string;
     mediaImagePreview: string;
+    mediaStickerPreview: string;
     mediaVideoPreview: string;
     mediaAudioPreview: string;
     mediaFilePreview: string;
@@ -195,6 +196,9 @@ export interface TranslationDictionary {
     redactAction: string;
     redactConfirm: string;
     reactAction: string;
+    saveAsStickerAction: string;
+    savedAsStickerToast: string;
+    saveAsStickerFailedToast: string;
     searchButton: string;
     searchPlaceholder: string;
     searchNoResults: string;
@@ -240,6 +244,54 @@ export interface TranslationDictionary {
     emojiObjects: string;
     emojiSymbols: string;
     emojiFlags: string;
+    emoteAutocompleteTrigger: string;
+    emoteAutocompleteEmpty: string;
+    emoteAutocompleteHint: string;
+  };
+  stickers: {
+    tabEmoji: string;
+    tabCustom: string;
+    tabOnline: string;
+    customSearchPlaceholder: string;
+    customEmptyTitle: string;
+    customEmptyDesc: string;
+    customUploadFirst: string;
+    manageButton: string;
+    modeSticker: string;
+    modeInline: string;
+    insertInlineTooltip: string;
+    sendStickerTooltip: string;
+    onlineSearchPlaceholder: string;
+    onlineLoading: string;
+    onlineEmpty: string;
+    onlineError: string;
+    onlineSourceChinese: string;
+    onlineSourceKlipy: string;
+    onlineSourceGiphy: string;
+    onlineCollectAction: string;
+    onlineCollected: string;
+    onlineCollectSuccess: string;
+    onlineCollectFailed: string;
+    onlineSendFailed: string;
+    managerTitle: string;
+    managerSubtitle: string;
+    managerUploadButton: string;
+    managerUploading: string;
+    managerUploadHint: string;
+    managerSearchPlaceholder: string;
+    managerEmpty: string;
+    managerShortcodeLabel: string;
+    managerDescLabel: string;
+    managerUsageLabel: string;
+    managerUsageBoth: string;
+    managerUsageSticker: string;
+    managerUsageInline: string;
+    managerSave: string;
+    managerDelete: string;
+    managerDeleteConfirm: string;
+    managerUploadSuccess: string;
+    managerUpdateSuccess: string;
+    managerDeleteSuccess: string;
   };
   media: {
     loadingMedia: string;
@@ -605,6 +657,7 @@ export const zhCN: TranslationDictionary = {
     emptySearchDesc: '尝试更换关键词或切换筛选分组。',
     encryptedPreview: '加密消息（等待会话密钥）',
     mediaImagePreview: '[图片]',
+    mediaStickerPreview: '[贴纸]',
     mediaVideoPreview: '[视频]',
     mediaAudioPreview: '[音频]',
     mediaFilePreview: '[文件]',
@@ -663,6 +716,9 @@ export const zhCN: TranslationDictionary = {
     redactAction: '撤回消息',
     redactConfirm: '撤回后房间内所有成员都将不再看到原消息内容，确定撤回吗？',
     reactAction: '表情回应',
+    saveAsStickerAction: '添加到表情包',
+    savedAsStickerToast: '已添加到我的自定义表情包',
+    saveAsStickerFailedToast: '添加到表情包失败',
     searchButton: '搜索聊天记录',
     searchPlaceholder: '搜索当前房间消息…',
     searchNoResults: '无匹配',
@@ -708,6 +764,54 @@ export const zhCN: TranslationDictionary = {
     emojiObjects: '日常物品',
     emojiSymbols: '常用符号',
     emojiFlags: '旗帜',
+    emoteAutocompleteTrigger: '自定义行内表情 (:)',
+    emoteAutocompleteEmpty: '未找到匹配的自定义表情',
+    emoteAutocompleteHint: '↑↓ 选择 · Enter 插入 · Esc 关闭',
+  },
+  stickers: {
+    tabEmoji: 'Emoji',
+    tabCustom: '自定义',
+    tabOnline: '在线搜索',
+    customSearchPlaceholder: '搜索我的表情包或 :短码…',
+    customEmptyTitle: '还没有自定义表情包',
+    customEmptyDesc: '上传 PNG、GIF、WebP 图片，或右键/长按聊天图片一键收藏，自动同步到 Matrix 账号。',
+    customUploadFirst: '上传表情包',
+    manageButton: '管理',
+    modeSticker: '发贴纸',
+    modeInline: '插行内',
+    insertInlineTooltip: '以行内表情插入输入框',
+    sendStickerTooltip: '点击直接发送大贴纸',
+    onlineSearchPlaceholder: '搜中文表情包、GIF（如 开心、摸鱼、猫猫）…',
+    onlineLoading: '正在搜索表情包…',
+    onlineEmpty: '没有找到相关表情包，换个关键词试试',
+    onlineError: '在线搜索暂时不可用，请稍后重试',
+    onlineSourceChinese: '中文表情',
+    onlineSourceKlipy: 'KLIPY',
+    onlineSourceGiphy: 'GIPHY',
+    onlineCollectAction: '收藏到我的表情包',
+    onlineCollected: '已收藏',
+    onlineCollectSuccess: '已收藏到我的表情包并多端同步',
+    onlineCollectFailed: '收藏表情包失败',
+    onlineSendFailed: '发送在线贴纸失败',
+    managerTitle: '管理自定义表情包',
+    managerSubtitle: '上传与整理的表情包通过 Matrix 账号数据（im.ponies.user_emotes）多端自动同步。',
+    managerUploadButton: '批量上传图片',
+    managerUploading: '上传中 {done}/{total}…',
+    managerUploadHint: '支持 PNG / JPG / WebP / GIF（保留动图），单张最大 5 MB',
+    managerSearchPlaceholder: '筛选短码或关键词…',
+    managerEmpty: '暂无表情包，点击上方按钮批量上传',
+    managerShortcodeLabel: '短码',
+    managerDescLabel: '关键词 / 描述',
+    managerUsageLabel: '用途',
+    managerUsageBoth: '贴纸 + 行内',
+    managerUsageSticker: '仅大贴纸',
+    managerUsageInline: '仅行内',
+    managerSave: '保存',
+    managerDelete: '删除',
+    managerDeleteConfirm: '确认删除？',
+    managerUploadSuccess: '已添加 {count} 个表情包',
+    managerUpdateSuccess: '表情包信息已更新',
+    managerDeleteSuccess: '已删除表情包',
   },
   media: {
     loadingMedia: '正在加载媒体…',

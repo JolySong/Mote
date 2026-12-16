@@ -13,17 +13,26 @@ import {
 } from 'lucide-react';
 import type {
   ChatRoom,
+  CustomEmoteItem,
+  MatrixMediaInfo,
   MessageMentionTarget,
   MessageMentions,
   PendingAttachment,
 } from '../../types';
-import { useChatActions, useComposerState, useSession } from '../../store/chatStore';
+import {
+  useChatActions,
+  useComposerState,
+  useCustomEmotes,
+  useSession,
+} from '../../store/chatStore';
 import { useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { useTypingNotifier } from '../../hooks/useTypingNotifier';
 import { readRoomDraft, saveRoomDraft } from '../../utils/drafts';
 import { Avatar } from '../common/Avatar';
+import { MxcEmoteImage } from '../common/MxcEmoteImage';
 import { EmojiText } from '../common/UnifiedEmoji';
+import { AppleEmojiInput, type AppleEmojiInputHandle } from './AppleEmojiInput';
 import { AttachmentTray } from './AttachmentTray';
 
 const EmojiPickerPopover = lazy(() =>
@@ -78,6 +87,28 @@ function findActiveMention(text: string, cursorPos: number): ActiveMentionToken 
   };
 }
 
+function findActiveEmoteToken(text: string, cursorPos: number): ActiveMentionToken | null {
+  if (cursorPos <= 1 || cursorPos > text.length) return null;
+  const before = text.slice(0, cursorPos);
+  const colonIndex = before.lastIndexOf(':');
+  if (colonIndex === -1) return null;
+
+  if (colonIndex > 0 && !/[\s(\[（【]/.test(before[colonIndex - 1])) {
+    return null;
+  }
+
+  const query = before.slice(colonIndex + 1);
+  if (!query || /[\s\n\r:]/.test(query)) {
+    return null;
+  }
+
+  return {
+    start: colonIndex,
+    end: cursorPos,
+    query,
+  };
+}
+
 const ComposerBase: React.FC<ComposerProps> = ({
   room,
   isPersonalNotes = false,
@@ -88,48 +119,56 @@ const ComposerBase: React.FC<ComposerProps> = ({
   onPaste,
 }) => {
   const session = useSession();
+  const customEmotes = useCustomEmotes();
   const { replyToMessage, editingMessage } = useComposerState();
-  const { setReplyToMessage, setEditingMessage, sendText, editMessage, sendAttachments } =
-    useChatActions();
+  const {
+    setReplyToMessage,
+    setEditingMessage,
+    sendText,
+    sendSticker,
+    editMessage,
+    sendAttachments,
+  } = useChatActions();
   const { t } = useI18n();
 
   const [text, setText] = useState(() => readRoomDraft(session?.userId, room.roomId));
   const [compressImages, setCompressImages] = useState(true);
   const [emojiPickerOpen, setEmojiPickerOpen] = useState(false);
   const [activeMention, setActiveMention] = useState<ActiveMentionToken | null>(null);
+  const [activeEmote, setActiveEmote] = useState<ActiveMentionToken | null>(null);
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [emoteHighlightedIndex, setEmoteHighlightedIndex] = useState(0);
 
-  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const inputRef = useRef<AppleEmojiInputHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const mentionListRef = useRef<HTMLDivElement | null>(null);
+  const emoteListRef = useRef<HTMLDivElement | null>(null);
   const selectedMentionsRef = useRef<Map<string, MessageMentionTarget>>(new Map());
-  const isComposingRef = useRef(false);
-  const lastCompositionEndRef = useRef(0);
   const draftTimerRef = useRef<number | null>(null);
 
   const { notifyTyping, stopTyping } = useTypingNotifier(session, room.roomId);
 
-  // Restore per-room draft & reset mention tracking when switching rooms
+  // Restore per-room draft & reset mention/emote tracking when switching rooms
   useEffect(() => {
     setActiveMention(null);
+    setActiveEmote(null);
     setEmojiPickerOpen(false);
     setHighlightedIndex(0);
+    setEmoteHighlightedIndex(0);
     selectedMentionsRef.current.clear();
     if (!editingMessage) {
       setText(readRoomDraft(session?.userId, room.roomId));
     }
   }, [session?.userId, room.roomId, editingMessage]);
 
-  // Populate textarea when entering/leaving edit mode
+  // Populate editor when entering/leaving edit mode
   useEffect(() => {
     if (editingMessage) {
       setText(editingMessage.body);
       setActiveMention(null);
+      setActiveEmote(null);
       window.requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (!el) return;
-        el.focus();
-        el.setSelectionRange(el.value.length, el.value.length);
+        inputRef.current?.focus(editingMessage.body.length);
       });
     } else {
       setText(readRoomDraft(session?.userId, room.roomId));
@@ -152,19 +191,10 @@ const ComposerBase: React.FC<ComposerProps> = ({
     };
   }, [session?.userId, room.roomId, text, editingMessage]);
 
-  // Auto-resize textarea cleanly up to 160px
-  useEffect(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    if (!text) return;
-    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
-  }, [text]);
-
-  // Focus textarea when replying
+  // Focus editor when replying
   useEffect(() => {
     if (replyToMessage) {
-      textareaRef.current?.focus();
+      inputRef.current?.focus();
     }
   }, [replyToMessage]);
 
@@ -223,11 +253,31 @@ const ComposerBase: React.FC<ComposerProps> = ({
     t.composer.mentionRoomDesc,
   ]);
 
+  const emoteCandidates = useMemo<CustomEmoteItem[]>(() => {
+    if (!activeEmote || editingMessage) return [];
+    const q = activeEmote.query.trim().toLowerCase();
+    if (!q) return [];
+    return customEmotes
+      .filter((item) => {
+        if (!item.usage.includes('emoticon')) return false;
+        return (
+          item.shortcode.toLowerCase().includes(q) ||
+          (item.body && item.body.toLowerCase().includes(q))
+        );
+      })
+      .slice(0, 10);
+  }, [activeEmote, editingMessage, customEmotes]);
+
   const isMentionMenuOpen = Boolean(!isPersonalNotes && !editingMessage && activeMention);
+  const isEmoteMenuOpen = Boolean(!isMentionMenuOpen && !editingMessage && activeEmote && emoteCandidates.length > 0);
 
   useEffect(() => {
     setHighlightedIndex(0);
   }, [activeMention?.query, mentionCandidates.length]);
+
+  useEffect(() => {
+    setEmoteHighlightedIndex(0);
+  }, [activeEmote?.query, emoteCandidates.length]);
 
   useEffect(() => {
     if (!isMentionMenuOpen) return;
@@ -236,22 +286,29 @@ const ComposerBase: React.FC<ComposerProps> = ({
     item?.scrollIntoView({ block: 'nearest' });
   }, [highlightedIndex, isMentionMenuOpen]);
 
+  useEffect(() => {
+    if (!isEmoteMenuOpen) return;
+    const container = emoteListRef.current;
+    const item = container?.querySelector<HTMLElement>(`[data-emote-idx="${emoteHighlightedIndex}"]`);
+    item?.scrollIntoView({ block: 'nearest' });
+  }, [emoteHighlightedIndex, isEmoteMenuOpen]);
+
   const syncMentionFromCursor = (value: string, cursorPos: number) => {
-    if (isPersonalNotes || editingMessage) {
+    if (editingMessage) {
       setActiveMention(null);
+      setActiveEmote(null);
       return;
     }
-    setActiveMention(findActiveMention(value, cursorPos));
+    const nextMention = isPersonalNotes ? null : findActiveMention(value, cursorPos);
+    setActiveMention(nextMention);
+    setActiveEmote(nextMention ? null : findActiveEmoteToken(value, cursorPos));
   };
 
   const insertMentionCandidate = (candidate: MentionCandidate) => {
     if (!activeMention) return;
-    const before = text.slice(0, activeMention.start);
     const after = text.slice(activeMention.end);
     const needsLeadingSpace = after.length === 0 || !/^\s/.test(after);
     const inserted = `@${candidate.insertText}${needsLeadingSpace ? ' ' : ''}`;
-    const nextText = `${before}${inserted}${after}`;
-    const nextCursor = before.length + inserted.length;
 
     if (!candidate.isRoom && candidate.userId) {
       selectedMentionsRef.current.set(candidate.userId, {
@@ -260,40 +317,52 @@ const ComposerBase: React.FC<ComposerProps> = ({
       });
     }
 
-    setText(nextText);
     setActiveMention(null);
+    inputRef.current?.replaceRange(activeMention.start, activeMention.end, inserted, true);
+  };
 
-    window.requestAnimationFrame(() => {
-      const el = textareaRef.current;
-      if (!el) return;
-      el.focus();
-      el.setSelectionRange(nextCursor, nextCursor);
-    });
+  const insertEmoteCandidate = (candidate: CustomEmoteItem) => {
+    if (!activeEmote) return;
+    const after = text.slice(activeEmote.end);
+    const needsTrailingSpace = after.length === 0 || !/^\s/.test(after);
+    const inserted = `:${candidate.shortcode}:${needsTrailingSpace ? ' ' : ''}`;
+
+    setActiveEmote(null);
+    inputRef.current?.replaceRange(activeEmote.start, activeEmote.end, inserted, true);
   };
 
   const handleInsertEmoji = useCallback(
     (emoji: string) => {
-      const el = textareaRef.current;
       const shouldRefocus = window.matchMedia('(pointer: fine)').matches;
-      setText((prev) => {
-        const start = el?.selectionStart ?? prev.length;
-        const end = el?.selectionEnd ?? prev.length;
-        const next = `${prev.slice(0, start)}${emoji}${prev.slice(end)}`;
-        const nextCursor = start + emoji.length;
-        window.requestAnimationFrame(() => {
-          if (!textareaRef.current) return;
-          if (shouldRefocus) {
-            textareaRef.current.focus();
-          }
-          textareaRef.current.setSelectionRange(nextCursor, nextCursor);
-        });
-        return next;
-      });
+      inputRef.current?.insertAtCursor(emoji, shouldRefocus);
       if (!isPersonalNotes && !editingMessage) {
         notifyTyping();
       }
     },
     [isPersonalNotes, editingMessage, notifyTyping],
+  );
+
+  const handleInsertInlineEmote = useCallback(
+    (shortcode: string) => {
+      handleInsertEmoji(`:${shortcode}: `);
+    },
+    [handleInsertEmoji],
+  );
+
+  const handleSendSticker = useCallback(
+    async (sticker: { url?: string; file?: File; body: string; info?: MatrixMediaInfo }) => {
+      if (editingMessage) return;
+      const replyId = replyToMessage?.id;
+      if (window.matchMedia('(pointer: fine)').matches) {
+        setEmojiPickerOpen(false);
+      }
+      stopTyping();
+      await sendSticker(room.roomId, {
+        ...sticker,
+        replyToEventId: replyId,
+      });
+    },
+    [editingMessage, replyToMessage?.id, stopTyping, sendSticker, room.roomId],
   );
 
   const handleCloseEmojiPicker = useCallback(() => {
@@ -382,16 +451,10 @@ const ComposerBase: React.FC<ComposerProps> = ({
     }
   };
 
-  const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    const native = event.nativeEvent as KeyboardEvent & { keyCode?: number };
-    const isImeComposing =
-      native.isComposing ||
-      isComposingRef.current ||
-      event.key === 'Process' ||
-      event.keyCode === 229 ||
-      native.keyCode === 229 ||
-      performance.now() - lastCompositionEndRef.current < 80;
-
+  const handleKeyDown = (
+    event: React.KeyboardEvent<HTMLDivElement>,
+    isImeComposing: boolean,
+  ) => {
     if (isImeComposing) {
       return;
     }
@@ -428,6 +491,34 @@ const ComposerBase: React.FC<ComposerProps> = ({
       if (event.key === 'Escape') {
         event.preventDefault();
         setActiveMention(null);
+        return;
+      }
+    }
+
+    if (isEmoteMenuOpen) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setEmoteHighlightedIndex((prev) => (prev + 1) % emoteCandidates.length);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setEmoteHighlightedIndex(
+          (prev) => (prev - 1 + emoteCandidates.length) % emoteCandidates.length,
+        );
+        return;
+      }
+      if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey) {
+        event.preventDefault();
+        const chosen = emoteCandidates[emoteHighlightedIndex] || emoteCandidates[0];
+        if (chosen) {
+          insertEmoteCandidate(chosen);
+        }
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setActiveEmote(null);
         return;
       }
     }
@@ -524,6 +615,61 @@ const ComposerBase: React.FC<ComposerProps> = ({
             </div>
             <div className="px-3 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 text-[11px] text-slate-400 dark:text-slate-500">
               {t.composer.mentionHint}
+            </div>
+          </div>
+        )}
+
+        {/* :shortcode: Custom Inline Emote Autocomplete Popover */}
+        {isEmoteMenuOpen && (
+          <div
+            role="listbox"
+            aria-label={t.composer.emoteAutocompleteTrigger}
+            className="absolute left-0 right-0 bottom-full mb-2 z-30 rounded-2xl bg-white/95 dark:bg-[#141B24]/95 backdrop-blur-md border border-slate-200/90 dark:border-slate-700/80 shadow-xl overflow-hidden"
+          >
+            <div ref={emoteListRef} className="max-h-56 overflow-y-auto p-1.5 space-y-0.5">
+              {emoteCandidates.map((item, idx) => {
+                const active = idx === emoteHighlightedIndex;
+                return (
+                  <button
+                    key={item.shortcode}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    data-emote-idx={idx}
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      insertEmoteCandidate(item);
+                    }}
+                    onMouseEnter={() => setEmoteHighlightedIndex(idx)}
+                    className={`w-full px-2.5 py-2 rounded-xl flex items-center gap-2.5 text-left transition-colors ${
+                      active
+                        ? 'bg-teal-600/12 dark:bg-teal-400/15 text-slate-900 dark:text-slate-50'
+                        : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100/80 dark:hover:bg-slate-800/70'
+                    }`}
+                  >
+                    <div className="h-7 w-7 rounded-lg bg-slate-100 dark:bg-slate-900/80 flex items-center justify-center p-0.5 shrink-0">
+                      <MxcEmoteImage
+                        mxcUrl={item.url}
+                        alt={`:${item.shortcode}:`}
+                        className="max-h-full max-w-full"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-semibold truncate">
+                        :{item.shortcode}:
+                      </span>
+                      {item.body && item.body !== item.shortcode && (
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          {item.body}
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="px-3 py-1.5 border-t border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-900/50 text-[11px] text-slate-400 dark:text-slate-500">
+              {t.composer.emoteAutocompleteHint}
             </div>
           </div>
         )}
@@ -637,36 +783,20 @@ const ComposerBase: React.FC<ComposerProps> = ({
               <Smile className="h-4 w-4" aria-hidden="true" />
             </button>
 
-            {/* Textarea Wrapper (White Rounded Box on Mobile like WeChat, Seamless on Desktop) */}
+            {/* Editor Wrapper (White Rounded Box on Mobile like WeChat, Seamless on Desktop) */}
             <div className="flex-1 min-w-0 rounded-[10px] bg-white dark:bg-[#1A222E] px-3 py-[7px] shadow-[0_0.5px_1.5px_rgba(15,23,42,0.06)] dark:shadow-none sm:rounded-none sm:bg-transparent sm:dark:bg-transparent sm:p-0 sm:shadow-none flex items-center">
-              <textarea
-                ref={textareaRef}
-                rows={1}
+              <AppleEmojiInput
+                ref={inputRef}
                 value={text}
+                ariaLabel={placeholderText}
                 onFocus={() => {
                   if (emojiPickerOpen && window.innerWidth < 640) {
                     setEmojiPickerOpen(false);
                   }
                 }}
-                onCompositionStart={() => {
-                  isComposingRef.current = true;
-                }}
-                onCompositionEnd={(e) => {
-                  isComposingRef.current = false;
-                  lastCompositionEndRef.current = performance.now();
-                  const target = e.currentTarget;
-                  syncMentionFromCursor(
-                    target.value,
-                    target.selectionStart ?? target.value.length,
-                  );
-                }}
-                onChange={(e) => {
-                  const nextVal = e.target.value;
-                  const cursor = e.target.selectionStart ?? nextVal.length;
+                onChange={(nextVal, cursor) => {
                   setText(nextVal);
-                  if (!isComposingRef.current) {
-                    syncMentionFromCursor(nextVal, cursor);
-                  }
+                  syncMentionFromCursor(nextVal, cursor);
                   if (isPersonalNotes || editingMessage) return;
                   if (nextVal.trim()) {
                     notifyTyping();
@@ -674,31 +804,15 @@ const ComposerBase: React.FC<ComposerProps> = ({
                     stopTyping();
                   }
                 }}
-                onClick={(e) => {
-                  const target = e.currentTarget;
-                  syncMentionFromCursor(target.value, target.selectionStart ?? target.value.length);
-                }}
-                onKeyUp={(e) => {
-                  if (
-                    e.key === 'ArrowLeft' ||
-                    e.key === 'ArrowRight' ||
-                    e.key === 'Home' ||
-                    e.key === 'End'
-                  ) {
-                    const target = e.currentTarget;
-                    syncMentionFromCursor(
-                      target.value,
-                      target.selectionStart ?? target.value.length,
-                    );
-                  }
+                onCursorChange={(curVal, cursor) => {
+                  syncMentionFromCursor(curVal, cursor);
                 }}
                 onBlur={() => {
                   setActiveMention(null);
+                  setActiveEmote(null);
                 }}
                 onKeyDown={handleKeyDown}
-                onPaste={editingMessage ? undefined : onPaste}
-                aria-label={placeholderText}
-                className="w-full min-w-0 resize-none bg-transparent py-0 sm:py-2 px-0 sm:px-1.5 text-[16px] sm:text-[length:var(--chat-font-size,14.5px)] leading-[1.45] sm:leading-relaxed text-slate-900 dark:text-slate-100 focus:outline-none max-h-32 sm:max-h-40"
+                onPasteFiles={editingMessage ? undefined : onPaste}
               />
             </div>
 
@@ -712,9 +826,9 @@ const ComposerBase: React.FC<ComposerProps> = ({
                 onClick={() => {
                   if (emojiPickerOpen) {
                     setEmojiPickerOpen(false);
-                    textareaRef.current?.focus();
+                    inputRef.current?.focus();
                   } else {
-                    textareaRef.current?.blur();
+                    inputRef.current?.blur();
                     setEmojiPickerOpen(true);
                   }
                 }}
@@ -779,11 +893,13 @@ const ComposerBase: React.FC<ComposerProps> = ({
           </div>
         </div>
 
-        {/* Lazy-loaded Emoji Picker (Bottom Dock Tray on Mobile like WeChat, Floating Popover on Desktop) */}
+        {/* Lazy-loaded 3-Tab Emoji & Sticker Picker (Bottom Dock Tray on Mobile, Floating Popover on Desktop) */}
         {emojiPickerOpen && (
           <Suspense fallback={null}>
             <EmojiPickerPopover
               onSelect={handleInsertEmoji}
+              onSelectInlineEmote={handleInsertInlineEmote}
+              onSendSticker={handleSendSticker}
               onClose={handleCloseEmojiPicker}
             />
           </Suspense>

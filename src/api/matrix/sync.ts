@@ -1,6 +1,7 @@
 import type {
   ChatMessage,
   ChatRoom,
+  CustomEmoteItem,
   MatrixEncryptedContent,
   MatrixMessageContent,
   MatrixSession,
@@ -13,6 +14,11 @@ import type {
   SyncStatus,
 } from '../../types';
 import { MatrixApiError, PERSONAL_NOTES_ACCOUNT_DATA_TYPE, syncOnce } from './client';
+import {
+  USER_EMOTES_ACCOUNT_DATA_TYPE,
+  extractCustomEmotesFromHtml,
+  parseUserEmotesAccountData,
+} from './emotes';
 import type { DecryptEventResult } from './crypto';
 
 export type DecryptedEventLookup = Map<string, DecryptEventResult>;
@@ -178,19 +184,33 @@ export function timelineEventToChatMessage(
     }
   }
 
-  if (effectiveEvent.type !== 'm.room.message') {
+  if (effectiveEvent.type !== 'm.room.message' && effectiveEvent.type !== 'm.sticker') {
     return null;
   }
 
+  const isStickerEvent = effectiveEvent.type === 'm.sticker';
   const content = effectiveEvent.content as unknown as MatrixMessageContent;
   // m.replace edits are applied in-place to their target message rather than rendered as separate rows
-  if (content['m.relates_to']?.rel_type === 'm.replace' && content['m.relates_to']?.event_id) {
+  if (
+    !isStickerEvent &&
+    content['m.relates_to']?.rel_type === 'm.replace' &&
+    content['m.relates_to']?.event_id
+  ) {
     return null;
   }
 
   const replyToEventId = content['m.relates_to']?.['m.in_reply_to']?.event_id;
   const rawBody = typeof content.body === 'string' ? content.body : '';
-  const body = stripReplyFallback(rawBody, Boolean(replyToEventId));
+  const body = isStickerEvent
+    ? rawBody || 'Sticker'
+    : stripReplyFallback(rawBody, Boolean(replyToEventId));
+
+  const customEmotes =
+    !isStickerEvent &&
+    content.format === 'org.matrix.custom.html' &&
+    typeof content.formatted_body === 'string'
+      ? extractCustomEmotesFromHtml(content.formatted_body)
+      : undefined;
 
   const rawMentions = content['m.mentions'];
   const mentionUserIds = Array.isArray(rawMentions?.user_ids)
@@ -216,9 +236,10 @@ export function timelineEventToChatMessage(
     roomId,
     senderId: ev.sender,
     timestamp: ev.origin_server_ts || effectiveEvent.origin_server_ts || Date.now(),
-    type: content.msgtype === 'm.notice' ? 'notice' : 'message',
-    msgtype: content.msgtype || 'm.text',
+    type: !isStickerEvent && content.msgtype === 'm.notice' ? 'notice' : 'message',
+    msgtype: isStickerEvent ? 'm.sticker' : content.msgtype || 'm.text',
     body,
+    customEmotes,
     filename: typeof content.filename === 'string' ? content.filename : undefined,
     mxcUrl: resolvedMxcUrl,
     encryptedFile,
@@ -598,6 +619,14 @@ export function extractPersonalNotesRoomId(sync: MatrixSyncResponse): string | n
   if (!notesEv || !notesEv.content) return null;
   const roomId = notesEv.content.room_id;
   return typeof roomId === 'string' && roomId.startsWith('!') ? roomId : null;
+}
+
+export function extractUserEmotes(sync: MatrixSyncResponse): CustomEmoteItem[] | null {
+  const events = sync.account_data?.events;
+  if (!events) return null;
+  const emotesEv = events.find((e) => e.type === USER_EMOTES_ACCOUNT_DATA_TYPE);
+  if (!emotesEv || !emotesEv.content) return null;
+  return parseUserEmotesAccountData(emotesEv.content);
 }
 
 export interface MergeSyncOptions {

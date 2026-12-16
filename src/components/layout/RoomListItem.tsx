@@ -31,6 +31,8 @@ const RoomListItemBase: React.FC<RoomListItemProps> = ({
       preview = t.sidebar.encryptedPreview;
     } else if (lastMsg.msgtype === 'm.image') {
       preview = `${t.sidebar.mediaImagePreview} ${lastMsg.body || ''}`.trim();
+    } else if (lastMsg.msgtype === 'm.sticker') {
+      preview = `${t.sidebar.mediaStickerPreview} ${lastMsg.body || ''}`.trim();
     } else if (lastMsg.msgtype === 'm.video') {
       preview = `${t.sidebar.mediaVideoPreview} ${lastMsg.body || ''}`.trim();
     } else if (lastMsg.msgtype === 'm.audio') {
@@ -75,7 +77,7 @@ const RoomListItemBase: React.FC<RoomListItemProps> = ({
                   : 'font-medium text-slate-800 dark:text-slate-200'
               }`}
             >
-              {displayName}
+              <EmojiText text={displayName} />
             </span>
           </div>
           {room.lastActivityTs > 0 && (

@@ -4,6 +4,87 @@ import type { MessageMentions, RoomMember } from '../../types';
 import { formatMatrixLocalpart } from '../../api/matrix';
 import { useI18n } from '../../i18n';
 import { isPureEmojiMessage, renderTextWithEmojis } from '../common/UnifiedEmoji';
+import { MxcEmoteImage } from '../common/MxcEmoteImage';
+
+const INLINE_EMOTE_REGEX = /:([a-zA-Z0-9_\-\u4e00-\u9fa5]{1,32}):/g;
+
+function renderTextWithEmojisAndCustomEmotes(
+  text: string,
+  keyPrefix: string,
+  emojiSizeClass?: string,
+  customEmotes?: Record<string, string>,
+  customEmoteSizeClass = 'h-[1.5em] w-[1.5em] mx-[0.08em]',
+): React.ReactNode {
+  if (!customEmotes || !text.includes(':')) {
+    return renderTextWithEmojis(text, keyPrefix, emojiSizeClass);
+  }
+
+  const regex = new RegExp(INLINE_EMOTE_REGEX.source, 'g');
+  const nodes: React.ReactNode[] = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let idx = 0;
+  let foundAny = false;
+
+  while ((match = regex.exec(text)) !== null) {
+    const code = match[1];
+    const mxcUrl = customEmotes[code];
+    if (!mxcUrl || !mxcUrl.startsWith('mxc://')) {
+      continue;
+    }
+    foundAny = true;
+    if (match.index > lastIndex) {
+      nodes.push(
+        <React.Fragment key={`${keyPrefix}-ce-t-${idx}`}>
+          {renderTextWithEmojis(text.slice(lastIndex, match.index), `${keyPrefix}-ce-t-${idx}`, emojiSizeClass)}
+        </React.Fragment>,
+      );
+    }
+    nodes.push(
+      <MxcEmoteImage
+        key={`${keyPrefix}-ce-i-${idx}`}
+        mxcUrl={mxcUrl}
+        alt={`:${code}:`}
+        title={`:${code}:`}
+        inline
+        className={customEmoteSizeClass}
+      />,
+    );
+    lastIndex = match.index + match[0].length;
+    idx += 1;
+  }
+
+  if (!foundAny) {
+    return renderTextWithEmojis(text, keyPrefix, emojiSizeClass);
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(
+      <React.Fragment key={`${keyPrefix}-ce-end`}>
+        {renderTextWithEmojis(text.slice(lastIndex), `${keyPrefix}-ce-end`, emojiSizeClass)}
+      </React.Fragment>,
+    );
+  }
+
+  return nodes;
+}
+
+function isPureCustomEmoteMessage(
+  raw: string,
+  customEmotes?: Record<string, string>,
+): boolean {
+  if (!customEmotes) return false;
+  const trimmed = raw.trim();
+  if (!trimmed || !trimmed.includes(':')) return false;
+  const tokens = trimmed.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0 || tokens.length > 3) return false;
+  return tokens.every((tok) => {
+    const m = /^:([a-zA-Z0-9_\-\u4e00-\u9fa5]{1,32}):$/.exec(tok);
+    if (!m) return false;
+    const url = customEmotes[m[1]];
+    return Boolean(url && url.startsWith('mxc://'));
+  });
+}
 
 const LONG_TEXT_CHAR_LIMIT = 460;
 const LONG_TEXT_LINE_LIMIT = 10;
@@ -131,11 +212,19 @@ function renderMentionsInPlainText(
   selfUserId?: string,
   mentions?: MessageMentions,
   emojiSizeClass?: string,
+  customEmotes?: Record<string, string>,
+  customEmoteSizeClass?: string,
 ): React.ReactNode[] {
   if (!plainText.includes('@')) {
     return [
       <React.Fragment key={keyPrefix}>
-        {renderTextWithEmojis(plainText, `${keyPrefix}-em`, emojiSizeClass)}
+        {renderTextWithEmojisAndCustomEmotes(
+          plainText,
+          `${keyPrefix}-em`,
+          emojiSizeClass,
+          customEmotes,
+          customEmoteSizeClass,
+        )}
       </React.Fragment>,
     ];
   }
@@ -160,7 +249,13 @@ function renderMentionsInPlainText(
       const slice = plainText.slice(lastIndex, start);
       nodes.push(
         <React.Fragment key={`${keyPrefix}-t-${tokenIdx}`}>
-          {renderTextWithEmojis(slice, `${keyPrefix}-t-${tokenIdx}`, emojiSizeClass)}
+          {renderTextWithEmojisAndCustomEmotes(
+            slice,
+            `${keyPrefix}-t-${tokenIdx}`,
+            emojiSizeClass,
+            customEmotes,
+            customEmoteSizeClass,
+          )}
         </React.Fragment>,
       );
     }
@@ -197,7 +292,13 @@ function renderMentionsInPlainText(
     const tail = plainText.slice(lastIndex);
     nodes.push(
       <React.Fragment key={`${keyPrefix}-end`}>
-        {renderTextWithEmojis(tail, `${keyPrefix}-end`, emojiSizeClass)}
+        {renderTextWithEmojisAndCustomEmotes(
+          tail,
+          `${keyPrefix}-end`,
+          emojiSizeClass,
+          customEmotes,
+          customEmoteSizeClass,
+        )}
       </React.Fragment>,
     );
   }
@@ -206,7 +307,13 @@ function renderMentionsInPlainText(
     ? nodes
     : [
         <React.Fragment key={keyPrefix}>
-          {renderTextWithEmojis(plainText, `${keyPrefix}-fb`, emojiSizeClass)}
+          {renderTextWithEmojisAndCustomEmotes(
+            plainText,
+            `${keyPrefix}-fb`,
+            emojiSizeClass,
+            customEmotes,
+            customEmoteSizeClass,
+          )}
         </React.Fragment>,
       ];
 }
@@ -252,6 +359,8 @@ function renderInlineText(
   selfUserId?: string,
   mentions?: MessageMentions,
   emojiSizeClass?: string,
+  customEmotes?: Record<string, string>,
+  customEmoteSizeClass?: string,
 ): React.ReactNode[] {
   // Tokenize inline code (`code`) and safe URLs (https?://...)
   const tokenRegex = /(`[^`\n]+`|\bhttps?:\/\/[^\s<>()]+)/gi;
@@ -303,6 +412,8 @@ function renderInlineText(
           selfUserId,
           mentions,
           emojiSizeClass,
+          customEmotes,
+          customEmoteSizeClass,
         )}
       </React.Fragment>
     );
@@ -315,6 +426,7 @@ interface MessageContentProps {
   roomMembers?: Record<string, RoomMember>;
   selfUserId?: string;
   mentions?: MessageMentions;
+  customEmotes?: Record<string, string>;
 }
 
 const MessageContentBase: React.FC<MessageContentProps> = ({
@@ -323,6 +435,7 @@ const MessageContentBase: React.FC<MessageContentProps> = ({
   roomMembers,
   selfUserId,
   mentions,
+  customEmotes,
 }) => {
   const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -345,7 +458,14 @@ const MessageContentBase: React.FC<MessageContentProps> = ({
   const previewUrls = useMemo(() => extractSafeUrls(body), [body]);
   const mentionMatcher = useMemo(() => buildMentionMatcher(roomMembers), [roomMembers]);
   const pureEmoji = useMemo(() => isPureEmojiMessage(displayBody), [displayBody]);
+  const pureCustomEmote = useMemo(
+    () => isPureCustomEmoteMessage(displayBody, customEmotes),
+    [displayBody, customEmotes],
+  );
   const emojiSizeClass = pureEmoji ? 'h-8 w-8 mx-0.5 align-middle' : undefined;
+  const customEmoteSizeClass = pureCustomEmote
+    ? 'h-11 w-11 mx-0.5 align-middle'
+    : 'h-[1.5em] w-[1.5em] mx-[0.08em]';
 
   return (
     <div className="space-y-2 min-w-0 max-w-full">
@@ -362,6 +482,8 @@ const MessageContentBase: React.FC<MessageContentProps> = ({
                 selfUserId,
                 mentions,
                 emojiSizeClass,
+                customEmotes,
+                customEmoteSizeClass,
               )}
             </React.Fragment>
           ),

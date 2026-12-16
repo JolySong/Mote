@@ -144,6 +144,8 @@ const SidebarBase: React.FC<SidebarProps> = ({ onOpenRoomModal, onOpenProfileMod
       personalPreview = t.chat.messageRedacted;
     } else if (personalLastMsg.msgtype === 'm.image') {
       personalPreview = `${t.sidebar.mediaImagePreview} ${personalLastMsg.body || ''}`.trim();
+    } else if (personalLastMsg.msgtype === 'm.sticker') {
+      personalPreview = `${t.sidebar.mediaStickerPreview} ${personalLastMsg.body || ''}`.trim();
     } else if (personalLastMsg.msgtype === 'm.video') {
       personalPreview = `${t.sidebar.mediaVideoPreview} ${personalLastMsg.body || ''}`.trim();
     } else if (personalLastMsg.msgtype === 'm.audio') {

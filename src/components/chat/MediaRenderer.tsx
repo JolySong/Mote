@@ -12,6 +12,7 @@ import type { ChatMessage } from '../../types';
 import { useOpenLightbox, useSession } from '../../store/chatStore';
 import { useAuthenticatedMedia } from '../../hooks/useAuthenticatedMedia';
 import { formatFileSize, useI18n } from '../../i18n';
+import { EmojiText } from '../common/UnifiedEmoji';
 
 interface MediaRendererProps {
   message: ChatMessage;
@@ -25,6 +26,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
 
   const isEncrypted = message.type === 'encrypted';
   const isImage = message.msgtype === 'm.image';
+  const isSticker = message.msgtype === 'm.sticker';
   const isVideo = message.msgtype === 'm.video';
   const isAudio = message.msgtype === 'm.audio';
   const isFile = message.msgtype === 'm.file';
@@ -72,6 +74,58 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
   );
   const uploading = message.status === 'uploading';
   const uploadPct = message.uploadProgress ?? 0;
+
+  if (isSticker) {
+    return (
+      <div className="relative inline-block max-w-[180px] sm:max-w-[200px]">
+        {loading && !url ? (
+          <div className="h-32 w-32 rounded-2xl bg-slate-200/60 dark:bg-slate-800/70 animate-pulse flex items-center justify-center">
+            <Loader2 className="h-5 w-5 animate-spin text-slate-400" aria-hidden="true" />
+          </div>
+        ) : url && !error && !imgBroken ? (
+          <button
+            type="button"
+            onClick={() =>
+              openLightbox({
+                src: url,
+                alt: message.body || filename,
+                filename,
+                size: message.mediaInfo?.size,
+                width: message.mediaInfo?.w,
+                height: message.mediaInfo?.h,
+                downloadUrl: url,
+              })
+            }
+            className="block text-left focus-visible:outline-2 focus-visible:outline-teal-600 cursor-zoom-in rounded-xl"
+          >
+            <img
+              src={url}
+              alt={message.body || filename}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setImgBroken(true)}
+              className="block max-h-44 max-w-[180px] sm:max-w-[200px] w-auto h-auto object-contain select-none"
+            />
+          </button>
+        ) : (
+          <div className="h-28 w-28 px-3 rounded-2xl bg-slate-100/80 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800 flex flex-col items-center justify-center gap-1.5 text-center text-[11px] text-slate-500 dark:text-slate-400">
+            <ImageIcon className="h-5 w-5" aria-hidden="true" />
+            <span className="truncate max-w-full">{message.body || t.media.mediaError}</span>
+          </div>
+        )}
+
+        {uploading && (
+          <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-200/80 dark:bg-slate-700/80 overflow-hidden">
+            <div
+              className="h-full bg-teal-500 transition-[width] duration-150"
+              style={{ width: `${uploadPct}%` }}
+            />
+          </div>
+        )}
+      </div>
+    );
+  }
 
   if (isImage) {
     return (
@@ -132,7 +186,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
 
         {hasCaption && (
           <p className="px-1 text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {message.body}
+            <EmojiText text={message.body} />
           </p>
         )}
       </div>
@@ -207,7 +261,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
 
         {hasCaption && (
           <p className="text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {message.body}
+            <EmojiText text={message.body} />
           </p>
         )}
       </div>
@@ -276,7 +330,7 @@ const MediaRendererBase: React.FC<MediaRendererProps> = ({ message }) => {
 
         {hasCaption && (
           <p className="text-[length:var(--chat-font-size,14.5px)] leading-relaxed text-slate-800 dark:text-slate-100 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">
-            {message.body}
+            <EmojiText text={message.body} />
           </p>
         )}
       </div>

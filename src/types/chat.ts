@@ -53,6 +53,29 @@ export interface MessageReactionGroup {
   eventIds: Record<string, string>;
 }
 
+export type CustomEmoteUsage = 'sticker' | 'emoticon';
+
+export interface CustomEmoteItem {
+  shortcode: string;
+  url: string;
+  body?: string;
+  usage: CustomEmoteUsage[];
+  info?: MatrixMediaInfo;
+  addedAt?: number;
+}
+
+export interface OnlineStickerItem {
+  id: string;
+  title: string;
+  category: string;
+  previewUrl: string;
+  sourceUrl: string;
+  source: 'chinesebqb' | 'klipy' | 'giphy';
+  width?: number;
+  height?: number;
+  mimeType?: string;
+}
+
 export interface ChatMessage {
   id: string; // event_id once confirmed, or local txnId while optimistic
   txnId?: string;
@@ -62,6 +85,7 @@ export interface ChatMessage {
   type: 'message' | 'encrypted' | 'notice' | 'redacted';
   msgtype: MatrixMsgType | string;
   body: string;
+  customEmotes?: Record<string, string>;
   filename?: string;
   mxcUrl?: string;
   encryptedFile?: MatrixEncryptedFile;

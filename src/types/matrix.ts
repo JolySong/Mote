@@ -83,7 +83,8 @@ export type MatrixMsgType =
   | 'm.image'
   | 'm.video'
   | 'm.audio'
-  | 'm.file';
+  | 'm.file'
+  | 'm.sticker';
 
 export interface MatrixRelatesTo {
   'm.in_reply_to'?: {

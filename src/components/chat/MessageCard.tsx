@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   CornerUpLeft,
+  ImagePlus,
   Loader2,
   Pencil,
   RotateCcw,
@@ -15,6 +16,7 @@ import {
 import type { ChatMessage, ReadReceiptEntry, RoomMember } from '../../types';
 import { formatClockTime, interpolate, useI18n } from '../../i18n';
 import { formatMatrixLocalpart } from '../../api/matrix';
+import { useChatActions } from '../../store/chatStore';
 import { Avatar } from '../common/Avatar';
 import { EmojiIcon, EmojiText } from '../common/UnifiedEmoji';
 import { MessageContent } from './MessageContent';
@@ -68,7 +70,9 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   onRemoveFailed,
 }) => {
   const { locale, t } = useI18n();
+  const { saveMessageAsSticker, pushToast } = useChatActions();
   const [copied, setCopied] = useState(false);
+  const [savingSticker, setSavingSticker] = useState(false);
   const [reactionPickerOpen, setReactionPickerOpen] = useState(false);
   const [confirmRedactInMenu, setConfirmRedactInMenu] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
@@ -92,6 +96,12 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   );
   const canRedact = Boolean(onRedact && isOwn && isPersistedEvent && message.type !== 'redacted');
   const canReact = Boolean(onToggleReaction && isPersistedEvent && message.type !== 'redacted');
+  const canSaveAsSticker = Boolean(
+    isPersistedEvent &&
+      message.type === 'message' &&
+      (message.msgtype === 'm.image' || message.msgtype === 'm.sticker') &&
+      (message.mxcUrl || message.encryptedFile),
+  );
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -198,6 +208,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
   const isMediaOrEncrypted =
     message.type === 'encrypted' ||
     message.msgtype === 'm.image' ||
+    message.msgtype === 'm.sticker' ||
     message.msgtype === 'm.video' ||
     message.msgtype === 'm.audio' ||
     message.msgtype === 'm.file';
@@ -216,6 +227,12 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
     !hasImageCaption &&
     message.status !== 'failed';
 
+  const isStandaloneSticker =
+    message.type !== 'redacted' &&
+    message.msgtype === 'm.sticker' &&
+    !message.replyToEventId &&
+    message.status !== 'failed';
+
   const showInlineMeta =
     isGroupedWithPrev ||
     message.isEdited ||
@@ -231,6 +248,24 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
       // ignore
+    }
+  };
+
+  const handleSaveAsSticker = async () => {
+    if (!canSaveAsSticker || savingSticker) return;
+    setSavingSticker(true);
+    try {
+      await saveMessageAsSticker(message);
+      pushToast('success', t.chat.savedAsStickerToast);
+    } catch (err) {
+      pushToast(
+        'error',
+        err instanceof Error
+          ? `${t.chat.saveAsStickerFailedToast}: ${err.message}`
+          : t.chat.saveAsStickerFailedToast,
+      );
+    } finally {
+      setSavingSticker(false);
     }
   };
 
@@ -256,7 +291,9 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
       >
         <div className="flex items-center gap-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400 min-w-0">
           <CornerUpLeft className="h-3 w-3 shrink-0" aria-hidden="true" />
-          <span className="truncate">{repliedSenderName || t.chat.replyingTo}</span>
+          <span className="truncate">
+            <EmojiText text={repliedSenderName || t.chat.replyingTo} />
+          </span>
         </div>
         <p className="text-slate-600 dark:text-slate-300 line-clamp-2 break-words [overflow-wrap:anywhere]">
           {repliedMessage ? (
@@ -396,7 +433,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
             }`}
           >
             <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
-              {isOwn ? t.common.you : senderName}
+              {isOwn ? t.common.you : <EmojiText text={senderName} />}
             </span>
             <span className="font-mono tabular-nums text-[11px] text-slate-400 dark:text-slate-500 shrink-0">
               {formatClockTime(message.timestamp, locale)}
@@ -417,15 +454,21 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
             onTouchEnd={clearLongPressTimer}
             onTouchCancel={clearLongPressTimer}
             className={`min-w-0 max-w-full rounded-2xl border transition-colors ${
-              isStandaloneImage ? 'p-1.5' : 'px-3.5 py-2.5 sm:px-4 sm:py-3'
+              isStandaloneSticker
+                ? 'p-0'
+                : isStandaloneImage
+                  ? 'p-1.5'
+                  : 'px-3.5 py-2.5 sm:px-4 sm:py-3'
             } ${
               message.status === 'failed'
                 ? 'bg-rose-50/80 dark:bg-rose-950/35 border-rose-300 dark:border-rose-800/80'
-                : isStandaloneImage
-                  ? 'bg-white/80 dark:bg-[#141B24]/90 border-slate-200/80 dark:border-slate-800/90'
-                  : isOwn
-                    ? 'bg-[var(--chat-own-bg)] dark:bg-[var(--chat-own-bg-dark)] border-teal-700/15 dark:border-teal-400/20'
-                    : 'bg-white dark:bg-[#141B24] border-slate-200/90 dark:border-slate-800'
+                : isStandaloneSticker
+                  ? 'bg-transparent border-transparent'
+                  : isStandaloneImage
+                    ? 'bg-white/80 dark:bg-[#141B24]/90 border-slate-200/80 dark:border-slate-800/90'
+                    : isOwn
+                      ? 'bg-[var(--chat-own-bg)] dark:bg-[var(--chat-own-bg-dark)] border-teal-700/15 dark:border-teal-400/20'
+                      : 'bg-white dark:bg-[#141B24] border-slate-200/90 dark:border-slate-800'
             } ${
               message.status === 'sending' || message.status === 'uploading'
                 ? 'opacity-90'
@@ -447,6 +490,7 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                 roomMembers={roomMembers}
                 selfUserId={selfUserId}
                 mentions={message.mentions}
+                customEmotes={message.customEmotes}
               />
             )}
 
@@ -567,7 +611,24 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                 </button>
               )}
 
-              {message.body && message.type === 'message' && (
+              {canSaveAsSticker && (
+                <button
+                  type="button"
+                  disabled={savingSticker}
+                  onClick={() => void handleSaveAsSticker()}
+                  title={t.chat.saveAsStickerAction}
+                  aria-label={t.chat.saveAsStickerAction}
+                  className="h-7 w-7 rounded-md text-slate-400 hover:text-teal-700 hover:bg-slate-200/70 dark:hover:text-teal-300 dark:hover:bg-slate-800 flex items-center justify-center transition-colors disabled:opacity-50"
+                >
+                  {savingSticker ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                  ) : (
+                    <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                  )}
+                </button>
+              )}
+
+              {message.body && message.type === 'message' && !isStandaloneSticker && (
                 <button
                   type="button"
                   onClick={() => void handleCopyText()}
@@ -681,7 +742,23 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                   <span>{t.chat.quoteReplyAction}</span>
                 </button>
 
-                {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
+                {canSaveAsSticker && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={savingSticker}
+                    onClick={() => {
+                      setContextMenu(null);
+                      void handleSaveAsSticker();
+                    }}
+                    className="w-full px-3.5 py-3 rounded-xl text-left text-sm font-medium text-slate-700 dark:text-slate-200 active:bg-slate-100 dark:active:bg-slate-800/80 flex items-center gap-3 transition-colors disabled:opacity-50"
+                  >
+                    <ImagePlus className="h-4 w-4 shrink-0 text-teal-600 dark:text-teal-400" aria-hidden="true" />
+                    <span>{t.chat.saveAsStickerAction}</span>
+                  </button>
+                )}
+
+                {(contextMenu.selectedText || (message.body && message.type === 'message' && !isStandaloneSticker)) && (
                   <button
                     type="button"
                     role="menuitem"
@@ -794,7 +871,23 @@ const MessageCardBase: React.FC<MessageCardProps> = ({
                 <span>{t.chat.quoteReplyAction}</span>
               </button>
 
-              {(contextMenu.selectedText || (message.body && message.type === 'message')) && (
+              {canSaveAsSticker && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={savingSticker}
+                  onClick={() => {
+                    setContextMenu(null);
+                    void handleSaveAsSticker();
+                  }}
+                  className="w-full px-3 py-2 rounded-xl text-left text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-teal-600/12 dark:hover:bg-teal-400/15 hover:text-teal-800 dark:hover:text-teal-200 flex items-center gap-2.5 transition-colors whitespace-nowrap disabled:opacity-50"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                  <span>{t.chat.saveAsStickerAction}</span>
+                </button>
+              )}
+
+              {(contextMenu.selectedText || (message.body && message.type === 'message' && !isStandaloneSticker)) && (
                 <button
                   type="button"
                   role="menuitem"

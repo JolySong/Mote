@@ -12,10 +12,13 @@ import type {
   ChatRoom,
   CryptoDeviceSummary,
   CryptoEngineStatus,
+  CustomEmoteItem,
+  CustomEmoteUsage,
   DirectoryUser,
   KeyBackupInfo,
   LightboxItem,
   MatrixEncryptedFile,
+  MatrixMediaInfo,
   MatrixMessageContent,
   MatrixSession,
   MatrixSyncResponse,
@@ -30,6 +33,7 @@ import type {
 import {
   MatrixSyncLoop,
   PERSONAL_NOTES_ACCOUNT_DATA_TYPE,
+  USER_EMOTES_ACCOUNT_DATA_TYPE,
   applyRelationsAndRedactions,
   buildMediaInfoFromAttachment,
   clearMediaObjectUrlCache,
@@ -39,6 +43,7 @@ import {
   extractDirectRoomIds,
   extractPersonalNotesRoomId,
   extractTimelineRelations,
+  extractUserEmotes,
   fetchJoinedMembers,
   fetchJoinedRoomIds,
   fetchMyDevices,
@@ -46,7 +51,9 @@ import {
   fetchUserProfile,
   fetchWhoAmI,
   formatMatrixLocalpart,
+  generateUniqueShortcode,
   getUserAccountData,
+  injectInlineEmotesIntoHtml,
   inviteUserToRoomApi,
   isExplicitAssistantRoomName,
   isSoloRoom,
@@ -56,15 +63,21 @@ import {
   loginWithPassword,
   logoutSession,
   mergeSyncIntoRooms,
+  parseUserEmotesAccountData,
   pickCanonicalPersonalAssistant,
+  prepareStickerFile,
   putUserAccountData,
   redactRoomEvent,
   registerUser,
   renameMyDevice,
+  resolveAuthenticatedMediaUrl,
+  resolveEncryptedMediaUrl,
+  sanitizeEmoteShortcode,
   searchUserDirectoryApi,
   sendReadReceipt,
   sendRoomEvent,
   sendRoomMessage,
+  serializeUserEmotesAccountData,
   setRoomStateEvent,
   timelineEventToChatMessage,
   updateUserAvatarUrl,
@@ -169,35 +182,51 @@ function applyMentionsToContent(
   content: MatrixMessageContent,
   body: string,
   mentions?: MessageMentions,
-): void {
-  if (!mentions) return;
-  const userIds = mentions.userIds?.filter(Boolean) || [];
-  const hasRoom = Boolean(mentions.room);
-  if (userIds.length === 0 && !hasRoom) return;
-
-  content['m.mentions'] = {
-    ...(userIds.length > 0 ? { user_ids: userIds } : {}),
-    ...(hasRoom ? { room: true } : {}),
-  };
-
-  const targets = mentions.targets?.filter((item) => item.userId && item.displayName) || [];
-  if (targets.length === 0) return;
-
+  inlineEmotes?: CustomEmoteItem[],
+): Record<string, string> | undefined {
   let html = escapeHtml(body);
-  let replaced = false;
-  const sorted = [...targets].sort((a, b) => b.displayName.length - a.displayName.length);
-  for (const target of sorted) {
-    const escapedToken = escapeHtml(`@${target.displayName}`);
-    if (html.includes(escapedToken)) {
-      const link = `<a href="https://matrix.to/#/${encodeURIComponent(target.userId)}">${escapedToken}</a>`;
-      html = html.split(escapedToken).join(link);
-      replaced = true;
+  let hasFormattedHtml = false;
+
+  if (mentions) {
+    const userIds = mentions.userIds?.filter(Boolean) || [];
+    const hasRoom = Boolean(mentions.room);
+    if (userIds.length > 0 || hasRoom) {
+      content['m.mentions'] = {
+        ...(userIds.length > 0 ? { user_ids: userIds } : {}),
+        ...(hasRoom ? { room: true } : {}),
+      };
+    }
+
+    const targets = mentions.targets?.filter((item) => item.userId && item.displayName) || [];
+    if (targets.length > 0) {
+      const sorted = [...targets].sort((a, b) => b.displayName.length - a.displayName.length);
+      for (const target of sorted) {
+        const escapedToken = escapeHtml(`@${target.displayName}`);
+        if (html.includes(escapedToken)) {
+          const link = `<a href="https://matrix.to/#/${encodeURIComponent(target.userId)}">${escapedToken}</a>`;
+          html = html.split(escapedToken).join(link);
+          hasFormattedHtml = true;
+        }
+      }
     }
   }
-  if (replaced) {
+
+  let matchedEmotes: Record<string, string> | undefined;
+  if (inlineEmotes && inlineEmotes.length > 0) {
+    const injected = injectInlineEmotesIntoHtml(html, inlineEmotes);
+    if (Object.keys(injected.matchedEmotes).length > 0) {
+      html = injected.html;
+      matchedEmotes = injected.matchedEmotes;
+      hasFormattedHtml = true;
+    }
+  }
+
+  if (hasFormattedHtml) {
     content.format = 'org.matrix.custom.html';
     content.formatted_body = html.replace(/\n/g, '<br />');
   }
+
+  return matchedEmotes;
 }
 
 interface ChatContextValue {
@@ -252,6 +281,31 @@ interface ChatContextValue {
     mentions?: MessageMentions,
     options?: { compressImages?: boolean },
   ) => Promise<void>;
+  sendSticker: (
+    roomId: string,
+    sticker: {
+      url?: string;
+      file?: File;
+      body: string;
+      info?: MatrixMediaInfo;
+      replyToEventId?: string;
+    },
+  ) => Promise<void>;
+  customEmotes: CustomEmoteItem[];
+  addCustomEmote: (payload: {
+    file?: File;
+    mxcUrl?: string;
+    shortcode: string;
+    body?: string;
+    usage: CustomEmoteUsage[];
+    info?: MatrixMediaInfo;
+  }) => Promise<CustomEmoteItem>;
+  updateCustomEmote: (
+    oldShortcode: string,
+    updates: { shortcode?: string; body?: string; usage?: CustomEmoteUsage[] },
+  ) => Promise<void>;
+  removeCustomEmote: (shortcode: string) => Promise<void>;
+  saveMessageAsSticker: (message: ChatMessage) => Promise<CustomEmoteItem>;
   retryMessage: (roomId: string, messageId: string) => Promise<void>;
   removeFailedMessage: (roomId: string, messageId: string) => void;
   loadEarlierHistory: (roomId: string) => Promise<void>;
@@ -327,6 +381,30 @@ export interface ChatActionsValue {
     mentions?: MessageMentions,
     options?: { compressImages?: boolean },
   ) => Promise<void>;
+  sendSticker: (
+    roomId: string,
+    sticker: {
+      url?: string;
+      file?: File;
+      body: string;
+      info?: MatrixMediaInfo;
+      replyToEventId?: string;
+    },
+  ) => Promise<void>;
+  addCustomEmote: (payload: {
+    file?: File;
+    mxcUrl?: string;
+    shortcode: string;
+    body?: string;
+    usage: CustomEmoteUsage[];
+    info?: MatrixMediaInfo;
+  }) => Promise<CustomEmoteItem>;
+  updateCustomEmote: (
+    oldShortcode: string,
+    updates: { shortcode?: string; body?: string; usage?: CustomEmoteUsage[] },
+  ) => Promise<void>;
+  removeCustomEmote: (shortcode: string) => Promise<void>;
+  saveMessageAsSticker: (message: ChatMessage) => Promise<CustomEmoteItem>;
   retryMessage: (roomId: string, messageId: string) => Promise<void>;
   removeFailedMessage: (roomId: string, messageId: string) => void;
   loadEarlierHistory: (roomId: string) => Promise<void>;
@@ -341,6 +419,7 @@ const ChatContext = createContext<ChatContextValue | null>(null);
 const SessionContext = createContext<MatrixSession | null>(null);
 const OpenLightboxContext = createContext<(item: LightboxItem) => void>(() => {});
 const CryptoStatusContext = createContext<CryptoEngineStatus>({ state: 'idle' });
+const CustomEmotesContext = createContext<CustomEmoteItem[]>([]);
 const ComposerStateContext = createContext<ComposerStateValue>({
   replyToMessage: null,
   editingMessage: null,
@@ -357,6 +436,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
   const [personalNotesRoomId, setPersonalNotesRoomId] = useState<string | null>(null);
   const [isOpeningPersonalNotes, setIsOpeningPersonalNotes] = useState<boolean>(false);
+  const [customEmotes, setCustomEmotes] = useState<CustomEmoteItem[]>([]);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
   const [syncError, setSyncError] = useState<string | null>(null);
   const [cryptoStatus, setCryptoStatus] = useState<CryptoEngineStatus>({ state: 'idle' });
@@ -396,6 +476,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const openingPersonalNotesPromiseRef = useRef<Promise<string> | null>(null);
   const cleanedDuplicateIdsRef = useRef<Set<string>>(new Set());
   const stampedPersonalNotesIdsRef = useRef<Set<string>>(new Set());
+  const customEmotesRef = useRef<CustomEmoteItem[]>([]);
+
+  useEffect(() => {
+    customEmotesRef.current = customEmotes;
+  }, [customEmotes]);
 
   useEffect(() => {
     roomsRef.current = rooms;
@@ -783,6 +868,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setSyncStatus('idle');
       setSyncError(null);
       setPersonalNotesRoomId(null);
+      setCustomEmotes([]);
       return;
     }
 
@@ -821,6 +907,17 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       })
       .catch(() => {
         // Non-fatal: falls back to /sync account_data or local cache
+      });
+
+    void getUserAccountData<Record<string, unknown>>(session, USER_EMOTES_ACCOUNT_DATA_TYPE)
+      .then((data) => {
+        if (cancelled || !data) return;
+        const parsed = parseUserEmotesAccountData(data);
+        customEmotesRef.current = parsed;
+        setCustomEmotes(parsed);
+      })
+      .catch(() => {
+        // Non-fatal: falls back to /sync account_data
       });
 
     const retryUndecryptedRooms = async (targetRoomIds: string[]) => {
@@ -900,6 +997,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           personalNotesRoomIdRef.current = syncedNotesId;
           setPersonalNotesRoomId(syncedNotesId);
         }
+      }
+      const syncedEmotes = extractUserEmotes(res);
+      if (syncedEmotes) {
+        customEmotesRef.current = syncedEmotes;
+        setCustomEmotes(syncedEmotes);
       }
 
       const crypto = cryptoRef.current;
@@ -1119,6 +1221,8 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
               preview = curT.notifications.encryptedBody;
             } else if (latest.msgtype === 'm.image') {
               preview = `${curT.sidebar.mediaImagePreview} ${latest.body || ''}`.trim();
+            } else if (latest.msgtype === 'm.sticker') {
+              preview = `${curT.sidebar.mediaStickerPreview} ${latest.body || ''}`.trim();
             } else if (latest.msgtype === 'm.video') {
               preview = `${curT.sidebar.mediaVideoPreview} ${latest.body || ''}`.trim();
             } else if (latest.msgtype === 'm.audio') {
@@ -1636,7 +1740,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
           'm.in_reply_to': { event_id: replyToEventId },
         };
       }
-      applyMentionsToContent(content, body, mentions);
+      applyMentionsToContent(content, body, mentions, customEmotesRef.current);
 
       const isEncryptedRoom = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
 
@@ -1694,6 +1798,13 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (!trimmed) return;
       const txnId = createTxnId();
       const isEncryptedRoom = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
+      const previewProbe: MatrixMessageContent = { msgtype: 'm.text', body: trimmed };
+      const matchedCustomEmotes = applyMentionsToContent(
+        previewProbe,
+        trimmed,
+        mentions,
+        customEmotesRef.current,
+      );
 
       const optimistic: ChatMessage = {
         id: txnId,
@@ -1704,6 +1815,7 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
         type: 'message',
         msgtype: 'm.text',
         body: trimmed,
+        customEmotes: matchedCustomEmotes,
         isEncryptedOrigin: isEncryptedRoom,
         replyToEventId,
         mentions,
@@ -1720,6 +1832,372 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await dispatchTextPayload(roomId, txnId, trimmed, replyToEventId, mentions);
     },
     [session, insertOptimisticMessage, dispatchTextPayload],
+  );
+
+  const persistUserEmotes = useCallback(
+    async (nextItems: CustomEmoteItem[]) => {
+      if (!session) throw new Error('Not signed in');
+      const payload = serializeUserEmotesAccountData(nextItems);
+      await putUserAccountData(session, USER_EMOTES_ACCOUNT_DATA_TYPE, payload);
+      customEmotesRef.current = nextItems;
+      setCustomEmotes(nextItems);
+    },
+    [session],
+  );
+
+  const addCustomEmote = useCallback(
+    async (payload: {
+      file?: File;
+      mxcUrl?: string;
+      shortcode: string;
+      body?: string;
+      usage: CustomEmoteUsage[];
+      info?: MatrixMediaInfo;
+    }): Promise<CustomEmoteItem> => {
+      if (!session) throw new Error('Not signed in');
+
+      let finalMxcUrl = payload.mxcUrl?.trim() || '';
+      let finalInfo: MatrixMediaInfo | undefined = payload.info;
+
+      if (payload.file) {
+        const prepared = await prepareStickerFile(payload.file);
+        const uploaded = await uploadMediaWithProgress(session, prepared.file);
+        finalMxcUrl = uploaded.content_uri;
+        finalInfo = {
+          mimetype: prepared.file.type || 'image/png',
+          size: prepared.file.size,
+          w: prepared.width,
+          h: prepared.height,
+        };
+      }
+
+      if (!finalMxcUrl.startsWith('mxc://')) {
+        throw new Error('无效的 Matrix 媒体地址');
+      }
+
+      const existing = customEmotesRef.current;
+      const cleanCode = generateUniqueShortcode(payload.shortcode || payload.body || 'sticker', existing);
+      const usage: CustomEmoteUsage[] =
+        payload.usage.length > 0 ? payload.usage : ['sticker', 'emoticon'];
+
+      const item: CustomEmoteItem = {
+        shortcode: cleanCode,
+        url: finalMxcUrl,
+        body: payload.body?.trim() || cleanCode,
+        usage,
+        info: finalInfo,
+        addedAt: Date.now(),
+      };
+
+      const next = [item, ...existing];
+      await persistUserEmotes(next);
+      return item;
+    },
+    [session, persistUserEmotes],
+  );
+
+  const updateCustomEmote = useCallback(
+    async (
+      oldShortcode: string,
+      updates: { shortcode?: string; body?: string; usage?: CustomEmoteUsage[] },
+    ): Promise<void> => {
+      if (!session) throw new Error('Not signed in');
+      const existing = customEmotesRef.current;
+      const idx = existing.findIndex((e) => e.shortcode === oldShortcode);
+      if (idx === -1) return;
+
+      const current = existing[idx];
+      let nextShortcode = current.shortcode;
+      if (typeof updates.shortcode === 'string' && updates.shortcode.trim()) {
+        const cleaned = sanitizeEmoteShortcode(updates.shortcode);
+        if (!cleaned) {
+          throw new Error('短码不能为空且仅支持字母、数字、中文、下划线或短横线');
+        }
+        const others = existing.filter((e) => e.shortcode !== oldShortcode);
+        if (others.some((e) => e.shortcode.toLowerCase() === cleaned.toLowerCase())) {
+          throw new Error('该短码已存在，请换一个名称');
+        }
+        nextShortcode = cleaned;
+      }
+
+      const nextItem: CustomEmoteItem = {
+        ...current,
+        shortcode: nextShortcode,
+        body: typeof updates.body === 'string' ? updates.body.trim() || nextShortcode : current.body,
+        usage:
+          updates.usage && updates.usage.length > 0 ? updates.usage : current.usage,
+      };
+
+      const next = [...existing];
+      next[idx] = nextItem;
+      await persistUserEmotes(next);
+    },
+    [session, persistUserEmotes],
+  );
+
+  const removeCustomEmote = useCallback(
+    async (shortcode: string): Promise<void> => {
+      if (!session) throw new Error('Not signed in');
+      const next = customEmotesRef.current.filter((e) => e.shortcode !== shortcode);
+      await persistUserEmotes(next);
+    },
+    [session, persistUserEmotes],
+  );
+
+  const sendSticker = useCallback(
+    async (
+      roomId: string,
+      sticker: {
+        url?: string;
+        file?: File;
+        body: string;
+        info?: MatrixMediaInfo;
+        replyToEventId?: string;
+      },
+    ): Promise<void> => {
+      if (!session) return;
+      const txnId = createTxnId();
+      const isEncryptedRoom = Boolean(roomsRef.current[roomId]?.encryption.isEncrypted);
+      const localPreviewUrl = sticker.file ? URL.createObjectURL(sticker.file) : undefined;
+      const label = sticker.body?.trim() || 'Sticker';
+
+      const optimistic: ChatMessage = {
+        id: txnId,
+        txnId,
+        roomId,
+        senderId: session.userId,
+        timestamp: Date.now(),
+        type: 'message',
+        msgtype: 'm.sticker',
+        body: label,
+        mxcUrl: sticker.url,
+        localPreviewUrl,
+        mediaInfo: sticker.info,
+        isEncryptedOrigin: isEncryptedRoom,
+        replyToEventId: sticker.replyToEventId,
+        status: sticker.file ? 'uploading' : 'sending',
+        uploadProgress: sticker.file ? 10 : undefined,
+      };
+
+      insertOptimisticMessage(roomId, optimistic);
+      setReplyToMessage(null);
+
+      try {
+        let preparedFile: File | undefined;
+        let resolvedInfo: MatrixMediaInfo = { ...(sticker.info || {}) };
+
+        if (sticker.file) {
+          const prep = await prepareStickerFile(sticker.file);
+          preparedFile = prep.file;
+          resolvedInfo = {
+            mimetype: prep.file.type || 'image/png',
+            size: prep.file.size,
+            w: prep.width || resolvedInfo.w,
+            h: prep.height || resolvedInfo.h,
+          };
+        }
+
+        if (isEncryptedRoom) {
+          const crypto = cryptoRef.current;
+          if (!crypto || crypto.isClosed()) {
+            throw new Error('Matrix E2EE engine is not ready');
+          }
+
+          if (!preparedFile && sticker.url?.startsWith('mxc://')) {
+            const objUrl = await resolveAuthenticatedMediaUrl(session, sticker.url);
+            const blob = await fetch(objUrl).then((r) => r.blob());
+            const mime = blob.type || resolvedInfo.mimetype || 'image/png';
+            const ext = mime.includes('gif')
+              ? 'gif'
+              : mime.includes('webp')
+                ? 'webp'
+                : mime.includes('jpeg')
+                  ? 'jpg'
+                  : 'png';
+            preparedFile = new File([blob], `${sanitizeEmoteShortcode(label) || 'sticker'}.${ext}`, {
+              type: mime,
+            });
+            resolvedInfo = {
+              ...resolvedInfo,
+              mimetype: mime,
+              size: preparedFile.size,
+            };
+          }
+
+          if (!preparedFile) {
+            throw new Error('缺少贴纸图片资源');
+          }
+
+          const { encryptMediaAttachment } = await import('../api/matrix/crypto');
+          const { encryptedFile, encryptionInfo } = await encryptMediaAttachment(preparedFile);
+          const uploadRes = await uploadMediaWithProgress(session, encryptedFile, (pct) => {
+            updateRoomMessage(
+              roomId,
+              (m) => m.txnId === txnId || m.id === txnId,
+              (m) => ({ ...m, status: 'uploading', uploadProgress: pct }),
+            );
+          });
+
+          const encryptedMeta: MatrixEncryptedFile = {
+            ...encryptionInfo,
+            url: uploadRes.content_uri,
+          };
+
+          const stickerContent: Record<string, unknown> = {
+            body: label,
+            file: encryptedMeta,
+            info: resolvedInfo,
+          };
+          if (sticker.replyToEventId) {
+            stickerContent['m.relates_to'] = {
+              'm.in_reply_to': { event_id: sticker.replyToEventId },
+            };
+          }
+
+          const recipients = await getEncryptedRoomRecipients(roomId);
+          const encryptedEvent = await crypto.encryptRoomEvent(
+            roomId,
+            recipients,
+            'm.sticker',
+            stickerContent,
+          );
+          const sendRes = await sendRoomEvent(
+            session,
+            roomId,
+            'm.room.encrypted',
+            txnId,
+            encryptedEvent,
+          );
+
+          updateRoomMessage(
+            roomId,
+            (m) => m.txnId === txnId || m.id === txnId,
+            (m) => ({
+              ...m,
+              id: sendRes.event_id,
+              mxcUrl: uploadRes.content_uri,
+              encryptedFile: encryptedMeta,
+              mediaInfo: resolvedInfo,
+              isEncryptedOrigin: true,
+              status: 'sent',
+              uploadProgress: undefined,
+            }),
+          );
+        } else {
+          let finalMxc = sticker.url || '';
+          if (preparedFile) {
+            const uploadRes = await uploadMediaWithProgress(session, preparedFile, (pct) => {
+              updateRoomMessage(
+                roomId,
+                (m) => m.txnId === txnId || m.id === txnId,
+                (m) => ({ ...m, status: 'uploading', uploadProgress: pct }),
+              );
+            });
+            finalMxc = uploadRes.content_uri;
+          }
+
+          if (!finalMxc.startsWith('mxc://')) {
+            throw new Error('无效的贴纸地址');
+          }
+
+          const stickerContent: Record<string, unknown> = {
+            body: label,
+            url: finalMxc,
+            info: resolvedInfo,
+          };
+          if (sticker.replyToEventId) {
+            stickerContent['m.relates_to'] = {
+              'm.in_reply_to': { event_id: sticker.replyToEventId },
+            };
+          }
+
+          const sendRes = await sendRoomEvent(session, roomId, 'm.sticker', txnId, stickerContent);
+          updateRoomMessage(
+            roomId,
+            (m) => m.txnId === txnId || m.id === txnId,
+            (m) => ({
+              ...m,
+              id: sendRes.event_id,
+              mxcUrl: finalMxc,
+              mediaInfo: resolvedInfo,
+              status: 'sent',
+              uploadProgress: undefined,
+            }),
+          );
+        }
+      } catch (err) {
+        const errMsg = err instanceof Error ? err.message : 'Sticker send failed';
+        updateRoomMessage(
+          roomId,
+          (m) => m.txnId === txnId || m.id === txnId,
+          (m) => ({
+            ...m,
+            status: 'failed',
+            uploadProgress: undefined,
+            errorMessage: errMsg,
+          }),
+        );
+      }
+    },
+    [session, insertOptimisticMessage, getEncryptedRoomRecipients, updateRoomMessage],
+  );
+
+  const saveMessageAsSticker = useCallback(
+    async (message: ChatMessage): Promise<CustomEmoteItem> => {
+      if (!session) throw new Error('Not signed in');
+      if (message.msgtype !== 'm.image' && message.msgtype !== 'm.sticker') {
+        throw new Error('仅支持收藏图片或贴纸消息');
+      }
+
+      const rawLabel = (message.body || message.filename || 'sticker')
+        .replace(/\.[^.]+$/, '')
+        .trim();
+
+      // If it is already an unencrypted mxc:// media asset, reuse it directly without re-uploading
+      if (message.mxcUrl?.startsWith('mxc://') && !message.encryptedFile) {
+        const alreadySaved = customEmotesRef.current.find((e) => e.url === message.mxcUrl);
+        if (alreadySaved) {
+          return alreadySaved;
+        }
+        return addCustomEmote({
+          mxcUrl: message.mxcUrl,
+          shortcode: rawLabel || 'sticker',
+          body: rawLabel || 'Sticker',
+          usage: ['sticker', 'emoticon'],
+          info: message.mediaInfo,
+        });
+      }
+
+      // For E2EE room attachments, decrypt locally and upload as a clean personal mxc:// asset
+      if (message.encryptedFile) {
+        const objUrl = await resolveEncryptedMediaUrl(
+          session,
+          message.encryptedFile,
+          message.mediaInfo?.mimetype,
+        );
+        const blob = await fetch(objUrl).then((r) => r.blob());
+        const mime = blob.type || message.mediaInfo?.mimetype || 'image/png';
+        const ext = mime.includes('gif')
+          ? 'gif'
+          : mime.includes('webp')
+            ? 'webp'
+            : mime.includes('jpeg')
+              ? 'jpg'
+              : 'png';
+        const file = new File([blob], `${sanitizeEmoteShortcode(rawLabel) || 'sticker'}.${ext}`, {
+          type: mime,
+        });
+        return addCustomEmote({
+          file,
+          shortcode: rawLabel || 'sticker',
+          body: rawLabel || 'Sticker',
+          usage: ['sticker', 'emoticon'],
+        });
+      }
+
+      throw new Error('无法读取该图片资源');
+    },
+    [session, addCustomEmote],
   );
 
   const editMessage = useCallback(
@@ -3086,6 +3564,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       redactMessage,
       toggleReaction,
       sendAttachments,
+      sendSticker,
+      addCustomEmote,
+      updateCustomEmote,
+      removeCustomEmote,
+      saveMessageAsSticker,
       retryMessage,
       removeFailedMessage,
       loadEarlierHistory,
@@ -3100,6 +3583,11 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       redactMessage,
       toggleReaction,
       sendAttachments,
+      sendSticker,
+      addCustomEmote,
+      updateCustomEmote,
+      removeCustomEmote,
+      saveMessageAsSticker,
       retryMessage,
       removeFailedMessage,
       loadEarlierHistory,
@@ -3144,6 +3632,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       redactMessage,
       toggleReaction,
       sendAttachments,
+      sendSticker,
+      customEmotes,
+      addCustomEmote,
+      updateCustomEmote,
+      removeCustomEmote,
+      saveMessageAsSticker,
       retryMessage,
       removeFailedMessage,
       loadEarlierHistory,
@@ -3207,6 +3701,12 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
       redactMessage,
       toggleReaction,
       sendAttachments,
+      sendSticker,
+      customEmotes,
+      addCustomEmote,
+      updateCustomEmote,
+      removeCustomEmote,
+      saveMessageAsSticker,
       retryMessage,
       removeFailedMessage,
       loadEarlierHistory,
@@ -3241,13 +3741,15 @@ export const ChatProvider: React.FC<{ children: React.ReactNode }> = ({ children
   return (
     <SessionContext.Provider value={session}>
       <CryptoStatusContext.Provider value={cryptoStatus}>
-        <OpenLightboxContext.Provider value={setLightboxItem}>
-          <ComposerStateContext.Provider value={composerStateValue}>
-            <ChatActionsContext.Provider value={chatActionsValue}>
-              <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
-            </ChatActionsContext.Provider>
-          </ComposerStateContext.Provider>
-        </OpenLightboxContext.Provider>
+        <CustomEmotesContext.Provider value={customEmotes}>
+          <OpenLightboxContext.Provider value={setLightboxItem}>
+            <ComposerStateContext.Provider value={composerStateValue}>
+              <ChatActionsContext.Provider value={chatActionsValue}>
+                <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
+              </ChatActionsContext.Provider>
+            </ComposerStateContext.Provider>
+          </OpenLightboxContext.Provider>
+        </CustomEmotesContext.Provider>
       </CryptoStatusContext.Provider>
     </SessionContext.Provider>
   );
@@ -3259,6 +3761,10 @@ export function useSession(): MatrixSession | null {
 
 export function useCryptoStatus(): CryptoEngineStatus {
   return useContext(CryptoStatusContext);
+}
+
+export function useCustomEmotes(): CustomEmoteItem[] {
+  return useContext(CustomEmotesContext);
 }
 
 export function useOpenLightbox(): (item: LightboxItem) => void {

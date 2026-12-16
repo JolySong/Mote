@@ -5,6 +5,7 @@ import { useCryptoStatus } from '../../store/chatStore';
 import { interpolate, useI18n } from '../../i18n';
 import { resolvePersonalAssistantName } from '../../api/matrix';
 import { Avatar } from '../common/Avatar';
+import { EmojiText } from '../common/UnifiedEmoji';
 
 interface ChatHeaderProps {
   room: ChatRoom;
@@ -58,7 +59,7 @@ const ChatHeaderBase: React.FC<ChatHeaderProps> = ({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 min-w-0">
               <h1 className="text-sm sm:text-base font-bold tracking-tight text-slate-900 dark:text-slate-50 truncate">
-                {displayName}
+                <EmojiText text={displayName} />
               </h1>
             </div>
             {isPersonalNotes ? (
@@ -104,7 +105,9 @@ const ChatHeaderBase: React.FC<ChatHeaderProps> = ({
                     <span className="hidden md:inline" aria-hidden="true">
                       ·
                     </span>
-                    <span className="hidden md:inline truncate">{room.topic}</span>
+                    <span className="hidden md:inline truncate">
+                      <EmojiText text={room.topic} />
+                    </span>
                   </>
                 )}
               </div>
