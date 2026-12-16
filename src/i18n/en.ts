@@ -518,4 +518,9 @@ export const en: TranslationDictionary = {
     sasCancelled: 'Verification cancelled',
     sasCancelButton: 'Cancel',
   },
+  privacy: {
+    shieldTitle: 'Privacy Shield Active',
+    shieldHint: 'This window lost focus and chat content is blurred. Return to the window or click anywhere to resume.',
+    shieldResumeButton: 'Resume Viewing',
+  },
 };

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, CheckCircle2, MessageSquareDashed, ShieldAlert, X } from 'lucide-react';
 import type { ChatMessage } from '../../types';
 import { useChat } from '../../store/chatStore';
+import { PRIVACY_CONFIG } from '../../utils/privacyConfig';
 import { interpolate, useI18n } from '../../i18n';
 import { useMediaUpload } from '../../hooks/useMediaUpload';
 import { Sidebar } from './Sidebar';
@@ -13,6 +14,7 @@ import { TypingIndicator } from '../chat/TypingIndicator';
 import { Composer } from '../chat/Composer';
 import { DropOverlay } from '../chat/DropOverlay';
 import { OfflineIndicator } from '../common/OfflineIndicator';
+import { PrivacyProtectionLayer } from '../common/PrivacyProtectionLayer';
 
 const MediaLightbox = lazy(() =>
   import('../modals/MediaLightbox').then((m) => ({ default: m.MediaLightbox })),
@@ -59,6 +61,7 @@ export const AppShell: React.FC = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchHighlightId, setSearchHighlightId] = useState<string | null>(null);
+  const [privacyBlurred, setPrivacyBlurred] = useState(false);
 
   const activeRoom = activeRoomId ? rooms[activeRoomId] : undefined;
   const isPersonalNotes = Boolean(
@@ -192,7 +195,11 @@ export const AppShell: React.FC = () => {
   if (!session) return null;
 
   return (
-    <div className="h-dvh w-full overflow-hidden flex bg-[#F6F7F9] dark:bg-[#0B0F14] text-slate-900 dark:text-slate-100">
+    <div
+      className={`h-dvh w-full overflow-hidden flex bg-[#F6F7F9] dark:bg-[#0B0F14] text-slate-900 dark:text-slate-100 transition-[filter,transform] duration-150 ${
+        privacyBlurred ? 'blur-[14px] scale-[1.008] select-none pointer-events-none' : ''
+      }`}
+    >
       {/* Left Room Sidebar — full width on mobile when no room selected, fixed width on desktop */}
       <div
         className={`${
@@ -381,6 +388,16 @@ export const AppShell: React.FC = () => {
           />
         )}
       </Suspense>
+      {/* Privacy Overlay: Dynamic Watermark & Blur-on-Unfocus Anti-Peep Shield (controlled via VITE_* env vars) */}
+      <PrivacyProtectionLayer
+        userId={session.userId}
+        displayName={session.displayName}
+        deviceId={session.deviceId}
+        watermarkEnabled={PRIVACY_CONFIG.watermarkEnabled}
+        watermarkCustomText={PRIVACY_CONFIG.watermarkText}
+        blurOnUnfocusEnabled={PRIVACY_CONFIG.blurOnUnfocusEnabled}
+        onBlurChange={setPrivacyBlurred}
+      />
     </div>
   );
 };

@@ -516,6 +516,11 @@ export interface TranslationDictionary {
     sasCancelled: string;
     sasCancelButton: string;
   };
+  privacy: {
+    shieldTitle: string;
+    shieldHint: string;
+    shieldResumeButton: string;
+  };
 }
 
 export const zhCN: TranslationDictionary = {
@@ -1035,5 +1040,10 @@ export const zhCN: TranslationDictionary = {
     sasDone: '验证已完成，该设备已标记为受信任！',
     sasCancelled: '验证已取消',
     sasCancelButton: '取消验证',
+  },
+  privacy: {
+    shieldTitle: '防窥保护已开启',
+    shieldHint: '窗口已失去焦点，聊天内容已自动模糊隐藏。切回窗口或点击任意处即可恢复查看。',
+    shieldResumeButton: '恢复查看',
   },
 };

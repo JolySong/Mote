@@ -121,3 +121,9 @@
     scroll-behavior: auto !important;
   }
 }
+
+@media print {
+  html[data-privacy-print-block="true"] body {
+    visibility: hidden !important;
+  }
+}
